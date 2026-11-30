@@ -7,6 +7,7 @@
 #include <string>
 #include "DreamBox/Interactable.h"
 #include "DreamBox/Texture.h"
+#include "DreamBox/Renderer/ChestRenderer.h"
 
 namespace DreamBox
 {
@@ -52,7 +53,7 @@ namespace DreamBox
 
         int CollectChestLoot(Inventory& inventory);
 
-        void LoadChestTexture(
+        void LoadChestRenderer(
             SDL_Renderer* renderer,
             const std::string& texturePath
         );
@@ -75,7 +76,7 @@ namespace DreamBox
 
         std::optional<std::size_t> m_selectedIndex;
 
-        std::unique_ptr<Texture> m_chestTexture;
+        std::unique_ptr<ChestRenderer> m_chestRenderer;
         
     };
 }

@@ -44,6 +44,18 @@ namespace DreamBox
         );
     }
 
+    void InteractionSystem::LoadChestRenderer(
+        SDL_Renderer* renderer,
+        const std::string& texturePath
+    )
+    {
+        m_chestRenderer =
+            std::make_unique<ChestRenderer>(
+                renderer,
+                texturePath
+            );
+    }
+
     float InteractionSystem::DistanceSquared(
         const SDL_FRect& first,
         const SDL_FRect& second
@@ -171,8 +183,38 @@ namespace DreamBox
             const bool nearby =
                 IsNearby(playerHitbox, bounds);
         
-            // Keep our existing object rendering.
-            object.Render(renderer, nearby);
+            // Chest visuals are rendered by the shared ChestRenderer.
+            // Keep the existing Interactable rendering for other objects.
+            if (const Chest* chest = dynamic_cast<const Chest*>(&object))
+            {
+                if (m_chestRenderer)
+                {
+                    // In the current Chest implementation, an opened
+                    // chest is no longer interactable.
+                    const bool opened = !chest->CanInteract();
+                    m_chestRenderer->Render(renderer, bounds, opened);
+
+                    // Preserve the yellow proximity highlight that
+                    // Chest::Render previously drew.
+                    if (!opened && nearby)
+                    {
+                        SDL_SetRenderDrawColor(
+                            renderer, 255, 220, 70, 255
+                        );
+                        SDL_RenderRect(renderer, &bounds);
+                    }
+                }
+                else
+                {
+                    // Renderer not loaded: retain original fallback.
+                    object.Render(renderer, nearby);
+                }
+            }
+            else
+            {
+                // Doors and future non-chest objects are unchanged.
+                object.Render(renderer, nearby);
+            }
         
             if (!object.CanInteract())
             {
@@ -372,4 +414,5 @@ namespace DreamBox
         return collectedRewards;
     }
 
+    
 }

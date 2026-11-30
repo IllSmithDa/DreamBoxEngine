@@ -104,6 +104,7 @@ add_executable(
     src/PauseMenu.cpp
     src/PickupSystem.cpp
     src/Renderers/GoldCoinRenderer.cpp
+    src/Renderer/ChestRenderer.cpp
 
     include/DreamBox/Engine.h
     include/DreamBox/Input.h
@@ -134,6 +135,8 @@ add_executable(
     include/DreamBox/GroundPickup.h
     include/DreamBox/PickupSystem.h
     include/DreamBox/Renderers/GoldCoinRenderer.h
+    include/DreamBox/Renderers/ChestRenderer.h
+    
 )   
 
 target_include_directories(

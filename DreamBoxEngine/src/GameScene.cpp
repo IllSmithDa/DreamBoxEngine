@@ -41,6 +41,13 @@ namespace DreamBox
             return;
         }
 
+        // Load the two-frame (64x32) chest sprite once per scene.
+        m_interactions.LoadChestRenderer(
+            renderer,
+            std::string(basePath) +
+                "assets/sprites/items/gold_chest.png"
+        );
+
         // ----------------------------------
         // Initialize inventory UI
         // ----------------------------------
