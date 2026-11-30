@@ -31,7 +31,7 @@ namespace DreamBox
 
 
         m_tilemap.LoadTileset(renderer);
-        const char* basePath = SDL_GetBasePath();
+        const char* basePath = SDL_GetBasePath( );
         if (!basePath)
         {
             SDL_Log(
@@ -54,7 +54,7 @@ namespace DreamBox
             inventoryFontPath
         );
 
-
+        
         m_pauseMenu = std::make_unique<PauseMenu>(
             renderer,
             inventoryFontPath
@@ -64,12 +64,12 @@ namespace DreamBox
         std::string texturePath =
             std::string(basePath) +
             "assets/sprites/characters/player_sprites.png";
-
+        
         m_playerTexture = std::make_unique<Texture>(
             renderer,
             texturePath
         );
-
+    
         if (!m_playerTexture->IsLoaded())
         {
             SDL_Log("Failed to load player sprite sheet");
@@ -79,7 +79,7 @@ namespace DreamBox
         m_goldRenderer = std::make_unique<GoldCoinRenderer>(
             renderer,
             std::string(basePath) +
-            "assets/sprites/items/gold_pile_sparkle.png"
+                "assets/sprites/items/gold_pile_sparkle.png"
         );
     }
 
@@ -192,7 +192,7 @@ namespace DreamBox
         // ----------------------------------
         // Mouse hover position
         // ----------------------------------
-
+            
         if (input.WasMouseMoved())
         {
             m_hoverPoint = SDL_FPoint{
@@ -228,12 +228,12 @@ namespace DreamBox
             movement.x != 0.0f ||
             movement.y != 0.0f;
 
-
+        
         if (keyboardMoving)
         {
             // Manual controls override automatic actions.
             CancelAutomaticAction();
-
+        
             m_interactions.ClearSelection();
         }
         else if (m_navigation.HasPath())
@@ -273,14 +273,14 @@ namespace DreamBox
 
         const float movementY =
             currentBounds.y - previousBounds.y;
-
+        
         // ----------------------------------
         // 5. Check pathfinding progress
         // ----------------------------------
 
         m_navigation.UpdateAfterMovement(
             movement,
-            SDL_FPoint{ movementX, movementY },
+            SDL_FPoint{movementX, movementY},
             m_player.GetCollisionBounds()
         );
 
@@ -303,11 +303,11 @@ namespace DreamBox
         bool onExit = false;
 
         for (const SDL_FRect& exitBounds :
-            m_tilemap.GetExitBoundsAll())
+             m_tilemap.GetExitBoundsAll())
         {
             if (Collision::Intersects(
-                m_player.GetCollisionBounds(),
-                exitBounds))
+                    m_player.GetCollisionBounds(),
+                    exitBounds))
             {
                 onExit = true;
                 break;
@@ -330,13 +330,13 @@ namespace DreamBox
         {
             const int nextLevel =
                 (m_currentLevel == 1) ? 2 : 1;
-
+        
             if (LoadLevel(nextLevel))
             {
                 SDL_Log("Interactive exit activated");
                 return SceneRequest::None;
             }
-
+        
             // Transition failed.
             CancelAutomaticAction();
         }
@@ -346,7 +346,7 @@ namespace DreamBox
             !m_navigation.HasPath())
         {
             SDL_Log("Pending exit navigation cancelled");
-
+        
             CancelAutomaticAction();
         }
 
@@ -366,7 +366,7 @@ namespace DreamBox
             {
                 m_interactions.ClearSelection();
             }
-
+        
             CancelAutomaticAction();
         }
 
@@ -385,16 +385,16 @@ namespace DreamBox
             PendingAction::ObjectInteraction)
         {
             if (!m_interactions
-                .GetSelectedBounds()
-                .has_value())
+                    .GetSelectedBounds()
+                    .has_value())
             {
                 CancelAutomaticAction();
             }
             else if (m_interactions.TryInteractSelected(
-                m_player.GetCollisionBounds()))
+                         m_player.GetCollisionBounds()))
             {
                 SDL_Log("Automatic interaction completed");
-
+            
                 CancelAutomaticAction();
             }
             else if (!m_navigation.HasPath())
@@ -403,7 +403,7 @@ namespace DreamBox
                     "Automatic interaction cancelled: "
                     "destination not reached"
                 );
-
+            
                 CancelAutomaticAction();
             }
         }
@@ -425,7 +425,7 @@ namespace DreamBox
                 m_player.GetCollisionBounds(),
                 m_inventory
             );
-
+        
         for (const ItemStack& loot : collectedPickups)
         {
             SDL_Log(
@@ -433,7 +433,7 @@ namespace DreamBox
                 loot.quantity,
                 GetItemName(loot.id)
             );
-
+        
             SDL_Log(
                 "Inventory total: %d %s",
                 m_inventory.Count(loot.id),
@@ -454,7 +454,7 @@ namespace DreamBox
         SDL_Renderer* renderer
     ) const
     {
-
+        
         // tile map rendering
         m_tilemap.Render(renderer);
 
@@ -483,9 +483,9 @@ namespace DreamBox
         // ----------------------------------
         // Interactive exit highlighting
         // ----------------------------------
-
+        
         for (const SDL_FRect& exitBounds :
-            m_tilemap.GetExitBoundsAll())
+             m_tilemap.GetExitBoundsAll())
         {
             const bool hovered =
                 m_hoverPoint.has_value() &&
@@ -534,32 +534,32 @@ namespace DreamBox
             // Outline the player's visual bounds.
             const SDL_FRect visualBounds =
                 m_player.GetBounds();
-
+        
             SDL_SetRenderDrawColor(
                 renderer,
                 255, 190, 50, 255
             );
-
+        
             SDL_RenderRect(
                 renderer,
                 &visualBounds
             );
-
+        
             // Outline the actual collision hitbox.
             const SDL_FRect collisionBounds =
                 m_player.GetCollisionBounds();
-
+        
             SDL_SetRenderDrawColor(
                 renderer,
                 50, 230, 150, 255
             );
-
+        
             SDL_RenderRect(
                 renderer,
                 &collisionBounds
             );
         }
-
+        
         // ----------------------------------
         // Click-to-move target marker
         // ----------------------------------
@@ -622,14 +622,14 @@ namespace DreamBox
 
 
     }
-
+    
     bool GameScene::PlayerCollidesWithWall() const
     {
         const SDL_FRect hitbox =
             m_player.GetCollisionBounds();
 
         return m_tilemap.CollidesWithWall(hitbox) ||
-            m_interactions.CollidesWithSolid(hitbox);
+               m_interactions.CollidesWithSolid(hitbox);
     }
 
     bool GameScene::LoadLevel(int level)
@@ -712,7 +712,7 @@ namespace DreamBox
                 {ItemId::GoldCoin, 5},
                 bounds,
                 false
-                });
+            });
         }
 
         m_pickups.SetPickups(std::move(levelPickups));
@@ -745,18 +745,18 @@ namespace DreamBox
         return m_navigation.TryNavigateNear(
             destination,
             m_player.GetCollisionBounds(),
-
+        
             Tilemap::Columns,
             Tilemap::Rows,
             static_cast<float>(Tilemap::TileSize),
-
+        
             [this](const SDL_FRect& candidate)
             {
                 return
                     m_tilemap.CollidesWithWall(candidate) ||
                     m_interactions.CollidesWithSolid(candidate);
             },
-
+        
             // Maximum distance from original click.
             32.0f
         );
@@ -817,14 +817,14 @@ namespace DreamBox
             // Ground pickups use ordinary navigation,
             // rather than chest/door interactions.
             m_interactions.ClearSelection();
-
+        
             if (!TrySetMovePath(pickupDestination.value()))
             {
                 SDL_Log(
                     "Ground pickup is not reachable"
                 );
             }
-
+        
             return;
         }
 
@@ -834,7 +834,7 @@ namespace DreamBox
         // ----------------------------------
 
         for (const SDL_FRect& exitBounds :
-            m_tilemap.GetExitBoundsAll())
+             m_tilemap.GetExitBoundsAll())
         {
             if (!SDL_PointInRectFloat(&point, &exitBounds))
             {
@@ -884,15 +884,15 @@ namespace DreamBox
             // Opened chests may consume a click
             // without providing an active selection.
             if (!m_interactions
-                .GetSelectedBounds()
-                .has_value())
+                    .GetSelectedBounds()
+                    .has_value())
             {
                 return;
             }
 
             // First attempt an immediate interaction.
             if (m_interactions.TryInteractSelected(
-                playerHitbox))
+                    playerHitbox))
             {
                 return;
             }

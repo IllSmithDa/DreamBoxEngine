@@ -26,10 +26,34 @@ namespace DreamBox
         }
         else
         {
+            // Confirm the texture is the expected sprite atlas, not simply
+            // an image that SDL could successfully load.
+            const float width = m_texture->GetWidth();
+            const float height = m_texture->GetHeight();
+            const int columns = static_cast<int>(width / FrameSize);
+            const int rows = static_cast<int>(height / FrameSize);
+
             SDL_Log(
-                "GoldCoinRenderer: sprite sheet loaded: %s",
-                spriteSheetPath.c_str()
+                "GoldCoinRenderer: sprite sheet loaded: %s (%.0f x %.0f, %d columns, %d rows of 32x32 frames)",
+                spriteSheetPath.c_str(),
+                static_cast<double>(width),
+                static_cast<double>(height),
+                columns,
+                rows
             );
+
+            if (columns < 1 || rows < 1)
+            {
+                SDL_Log(
+                    "GoldCoinRenderer: PNG is too small for 32x32 frames"
+                );
+            }
+            else if (columns * rows < 4)
+            {
+                SDL_Log(
+                    "GoldCoinRenderer: fewer than four animation frames; available frames will be reused"
+                );
+            }
         }
 
     }
@@ -93,11 +117,25 @@ namespace DreamBox
                 continue;
             }
 
-            if (m_texture && m_texture->IsLoaded())
+            // Supports atlases with frames arranged horizontally,
+            // vertically, or in a grid, provided each frame is 32x32.
+            const int columns =
+                (m_texture && m_texture->IsLoaded())
+                    ? static_cast<int>(m_texture->GetWidth() / FrameSize)
+                    : 0;
+            const int rows =
+                (m_texture && m_texture->IsLoaded())
+                    ? static_cast<int>(m_texture->GetHeight() / FrameSize)
+                    : 0;
+
+            if (columns > 0 && rows > 0)
             {
+                const int availableFrames = columns * rows;
+                const int frame = FrameForPickup(i) % availableFrames;
+
                 const SDL_FRect source{
-                    static_cast<float>(FrameForPickup(i)) * FrameSize,
-                    0.0f,
+                    static_cast<float>(frame % columns) * FrameSize,
+                    static_cast<float>(frame / columns) * FrameSize,
                     FrameSize,
                     FrameSize
                 };
