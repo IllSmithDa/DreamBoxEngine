@@ -8,6 +8,7 @@
 #include <array>
 #include <cstdint>
 #include <vector>
+#include <string>
 #include "DreamBox/Texture.h"
 
 namespace DreamBox
@@ -36,9 +37,21 @@ namespace DreamBox
             return m_playerSpawn;
         }
 
+        // Compatibility helper: returns the first exit, if any.
+        // Use GetExitBoundsAll() when processing multiple exits.
         std::optional<SDL_FRect> GetExitBounds() const
         {
-            return m_exitBounds;
+            if (m_exitBoundsList.empty())
+            {
+                return std::nullopt;
+            }
+
+            return m_exitBoundsList.front();
+        }
+
+        const std::vector<SDL_FRect>& GetExitBoundsAll() const
+        {
+            return m_exitBoundsList;
         }
         const std::vector<SDL_FRect>& GetChestBounds() const
         {
@@ -48,6 +61,11 @@ namespace DreamBox
         {
             return m_doorBounds;
         }
+
+        const std::vector<SDL_FRect>& GetGoldPickupBounds() const
+        {
+            return m_goldPickupBounds;
+        }
     private:
         enum class Tile : std::uint8_t
         {
@@ -55,7 +73,7 @@ namespace DreamBox
             Wall
         };
 
-        std::array<Tile, Columns * Rows> m_tiles{};
+        std::array<Tile, Columns* Rows> m_tiles{};
 
         SDL_FRect GetTileBounds(
             int column,
@@ -64,8 +82,9 @@ namespace DreamBox
 
         std::unique_ptr<Texture> m_tileset;
         std::optional<SDL_FPoint> m_playerSpawn;
-        std::optional<SDL_FRect> m_exitBounds;
+        std::vector<SDL_FRect> m_exitBoundsList;
         std::vector<SDL_FRect> m_chestBounds;
         std::vector<SDL_FRect> m_doorBounds;
+        std::vector<SDL_FRect> m_goldPickupBounds;
     };
 }

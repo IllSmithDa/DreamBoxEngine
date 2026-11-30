@@ -492,3 +492,20 @@ add_test(
     NAME PickupTests
     COMMAND PickupTests
 )
+
+
+# -------------------------
+# Map Resources
+# -------------------------
+
+file(
+    GLOB DREAMBOX_MAP_FILES
+    CONFIGURE_DEPENDS
+    "${DREAMBOX_ASSETS_DIR}/maps/*.txt"
+)
+
+target_sources(
+    DreamBoxEngine
+    PRIVATE
+    ${DREAMBOX_MAP_FILES}
+)
