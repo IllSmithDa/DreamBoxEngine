@@ -4,8 +4,9 @@
 #include <optional>
 #include <memory>
 #include <vector>
+#include <string>
 #include "DreamBox/Interactable.h"
-
+#include "DreamBox/Texture.h"
 
 namespace DreamBox
 {
@@ -50,6 +51,11 @@ namespace DreamBox
         );
 
         int CollectChestLoot(Inventory& inventory);
+
+        void LoadChestTexture(
+            SDL_Renderer* renderer,
+            const std::string& texturePath
+        );
         
     private:
         std::vector<std::unique_ptr<Interactable>>
@@ -68,6 +74,8 @@ namespace DreamBox
         );
 
         std::optional<std::size_t> m_selectedIndex;
+
+        std::unique_ptr<Texture> m_chestTexture;
         
     };
 }

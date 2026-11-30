@@ -1,4 +1,4 @@
-#include "DreamBox/GoldCoinRenderer.h"
+#include "DreamBox/Renderers/GoldCoinRenderer.h"
 
 #include <SDL3/SDL_log.h>
 

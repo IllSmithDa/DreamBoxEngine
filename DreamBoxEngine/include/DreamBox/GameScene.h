@@ -17,7 +17,7 @@
 #include "DreamBox/InventoryPanel.h"
 #include "DreamBox/PauseMenu.h"
 #include "DreamBox/PickupSystem.h"
-#include "DreamBox/GoldCoinRenderer.h"
+#include "DreamBox/Renderers/GoldCoinRenderer.h"
 
 
 namespace DreamBox
