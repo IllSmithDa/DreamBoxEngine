@@ -458,11 +458,41 @@ namespace DreamBox
         m_tilemap.Render(renderer);
 
 
-        // Gold sprites, sparkle, and fallback rendering.
-        if (m_goldRenderer)
-        {
-            m_goldRenderer->Render(renderer, m_pickups.GetPickups());
+        // ----------------------------------
+        // Render ground pickups
+        // Temporary gold-colored placeholders
+        // ----------------------------------
+            
+        for (const GroundPickup& pickup :
+             m_pickups.GetPickups())
+             m_tilemap.GetGoldPickupBounds())
+            if (pickup.collected)
+            {
+                continue;
+            }
+        
+            SDL_SetRenderDrawColor(
+                renderer,
+                235, 180, 45, 255
+            );
+        
+            SDL_RenderFillRect(
+                renderer,
+                &pickup.bounds
+            );
+        
+            SDL_SetRenderDrawColor(
+                renderer,
+                255, 230, 120, 255
+            );
+        
+            SDL_RenderRect(
+                renderer,
+                &pickup.bounds
+            );
         }
+
+
 
         m_interactions.Render(
             renderer,
