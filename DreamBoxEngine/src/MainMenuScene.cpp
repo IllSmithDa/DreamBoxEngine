@@ -44,9 +44,17 @@ namespace DreamBox
             "PLAY"
         );
         
-        m_settingsButton = std::make_unique<Button>(
+        m_editorButton = std::make_unique<Button>(
             renderer,
             SDL_FRect{490.0f, 360.0f, 300.0f, 60.0f},
+            regularFontPath,
+            26.0f,
+            "LEVEL EDITOR"
+        );
+
+        m_settingsButton = std::make_unique<Button>(
+            renderer,
+            SDL_FRect{490.0f, 440.0f, 300.0f, 60.0f},
             regularFontPath,
             28.0f,
             "SETTINGS"
@@ -54,7 +62,7 @@ namespace DreamBox
         
         m_quitButton = std::make_unique<Button>(
             renderer,
-            SDL_FRect{490.0f, 440.0f, 300.0f, 60.0f},
+            SDL_FRect{490.0f, 520.0f, 300.0f, 60.0f},
             regularFontPath,
             28.0f,
             "QUIT"
@@ -89,6 +97,11 @@ namespace DreamBox
             {
                 m_hoveredOption = MenuOption::Play;
             }
+            else if (m_editorButton &&
+                     m_editorButton->Contains(mouseX, mouseY))
+            {
+                m_hoveredOption = MenuOption::Editor;
+            }
             else if (m_settingsButton &&
                      m_settingsButton->Contains(mouseX, mouseY))
             {
@@ -113,6 +126,12 @@ namespace DreamBox
                 return SceneRequest::StartGame;
             }
         
+            if (m_editorButton &&
+                m_editorButton->Contains(mouseX, mouseY))
+            {
+                return SceneRequest::OpenEditor;
+            }
+
             if (m_settingsButton &&
                 m_settingsButton->Contains(mouseX, mouseY))
             {
@@ -172,6 +191,9 @@ namespace DreamBox
             {
             case MenuOption::Play:
                 return SceneRequest::StartGame;
+
+            case MenuOption::Editor:
+                return SceneRequest::OpenEditor;
 
             case MenuOption::Settings:
                 return SceneRequest::Settings;
@@ -234,6 +256,16 @@ namespace DreamBox
             m_hoveredOption == MenuOption::Play
         );
     }
+
+        if (m_editorButton)
+        {
+            m_editorButton->Render(
+                renderer,
+                m_selectedOption == MenuOption::Editor &&
+                    m_keyboardSelectionActive,
+                m_hoveredOption == MenuOption::Editor
+            );
+        }
 
         if (m_settingsButton)
         {

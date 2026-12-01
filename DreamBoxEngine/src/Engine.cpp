@@ -5,6 +5,7 @@
 #include "DreamBox/MainMenuScene.h"
 #include "DreamBox/GameScene.h"
 #include "DreamBox/SettingsScene.h"
+#include "DreamBox/EditorScene.h"
 
 namespace DreamBox
 {
@@ -169,6 +170,13 @@ namespace DreamBox
             ToggleVSync();
             OpenSettings(1);
             break;
+        
+        case SceneRequest::OpenEditor:
+            ChangeScene(
+                std::make_unique<EditorScene>(m_renderer)
+            );
+            break;
+
 
         case SceneRequest::Quit:
             return false;

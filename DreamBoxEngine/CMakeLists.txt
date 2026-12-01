@@ -87,6 +87,7 @@ add_executable(
     src/Wall.cpp
     src/Collision.cpp
     src/GameScene.cpp
+    src/EditorScene.cpp
     src/MainMenuScene.cpp
     src/Text.cpp
     src/SettingsScene.cpp
@@ -115,6 +116,7 @@ add_executable(
     include/DreamBox/Collision.h
     include/DreamBox/Scene.h
     include/DreamBox/GameScene.h
+    include/DreamBox/EditorScene.h
     include/DreamBox/MainMenuScene.h
     include/DreamBox/Text.h
     include/DreamBox/SettingsScene.h
