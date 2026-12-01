@@ -7,7 +7,7 @@
 #include <string>
 #include "DreamBox/Interactable.h"
 #include "DreamBox/Texture.h"
-#include "DreamBox/Renderer/ChestRenderer.h"
+#include "DreamBox/Renderers/ChestRenderer.h"
 
 namespace DreamBox
 {
