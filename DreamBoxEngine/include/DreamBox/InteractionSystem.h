@@ -8,6 +8,7 @@
 #include "DreamBox/Interactable.h"
 #include "DreamBox/Texture.h"
 #include "DreamBox/Renderers/ChestRenderer.h"
+#include "DreamBox/Renderers/DoorRenderer.h"
 
 namespace DreamBox
 {
@@ -57,6 +58,11 @@ namespace DreamBox
             SDL_Renderer* renderer,
             const std::string& texturePath
         );
+
+        void LoadDoorRenderer(
+            SDL_Renderer* renderer,
+            const std::string& texturePath
+        );
         
     private:
         std::vector<std::unique_ptr<Interactable>>
@@ -77,6 +83,7 @@ namespace DreamBox
         std::optional<std::size_t> m_selectedIndex;
 
         std::unique_ptr<ChestRenderer> m_chestRenderer;
+        std::unique_ptr<DoorRenderer> m_doorRenderer;
         
     };
 }
