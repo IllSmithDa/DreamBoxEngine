@@ -288,6 +288,8 @@ add_executable(
 
     ../tests/InteractionTests.cpp
     src/InteractionSystem.cpp
+    src/Renderers/ChestRenderer.cpp
+    src/Texture.cpp
     src/Chest.cpp
     src/Door.cpp
     src/Collision.cpp
@@ -398,6 +400,8 @@ add_executable(
     ../tests/ChestLootTests.cpp
 
     src/InteractionSystem.cpp
+    src/Renderers/ChestRenderer.cpp
+    src/Texture.cpp
     src/Chest.cpp
     src/Door.cpp
     src/Inventory.cpp
