@@ -1,5 +1,5 @@
 
-#include "DreamBox/Renderer/ChestRenderer.h"
+#include "DreamBox/Renderers/ChestRenderer.h"
 
 #include <SDL3/SDL_log.h>
 
