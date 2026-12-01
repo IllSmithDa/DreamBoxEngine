@@ -1,4 +1,4 @@
-﻿cmake_minimum_required(VERSION 3.24)
+cmake_minimum_required(VERSION 3.24)
 
 project(
     DreamBoxEngine
@@ -105,6 +105,7 @@ add_executable(
     src/PickupSystem.cpp
     src/Renderers/GoldCoinRenderer.cpp
     src/Renderers/ChestRenderer.cpp
+    src/Renderers/DoorRenderer.cpp
 
     include/DreamBox/Engine.h
     include/DreamBox/Input.h
@@ -136,6 +137,7 @@ add_executable(
     include/DreamBox/PickupSystem.h
     include/DreamBox/Renderers/GoldCoinRenderer.h
     include/DreamBox/Renderers/ChestRenderer.h
+    include/DreamBox/Renderers/DoorRenderer.h
     
 )   
 
@@ -289,6 +291,7 @@ add_executable(
     ../tests/InteractionTests.cpp
     src/InteractionSystem.cpp
     src/Renderers/ChestRenderer.cpp
+    src/Renderers/DoorRenderer.cpp
     src/Texture.cpp
     src/Chest.cpp
     src/Door.cpp
@@ -401,6 +404,7 @@ add_executable(
 
     src/InteractionSystem.cpp
     src/Renderers/ChestRenderer.cpp
+    src/Renderers/DoorRenderer.cpp
     src/Texture.cpp
     src/Chest.cpp
     src/Door.cpp

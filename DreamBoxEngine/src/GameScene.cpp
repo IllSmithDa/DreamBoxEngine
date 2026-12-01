@@ -48,6 +48,13 @@ namespace DreamBox
                 "assets/sprites/items/gold_chest.png"
         );
 
+        // Load the two-frame (64x32) door sprite once per scene.
+        m_interactions.LoadDoorRenderer(
+            renderer,
+            std::string(basePath) +
+                "assets/sprites/items/wooden_door.png"
+        );
+
         // ----------------------------------
         // Initialize inventory UI
         // ----------------------------------

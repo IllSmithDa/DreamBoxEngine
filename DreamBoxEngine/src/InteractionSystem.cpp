@@ -56,6 +56,17 @@ namespace DreamBox
             );
     }
 
+    void InteractionSystem::LoadDoorRenderer(
+        SDL_Renderer* renderer,
+        const std::string& texturePath
+    )
+    {
+        m_doorRenderer = std::make_unique<DoorRenderer>(
+            renderer,
+            texturePath
+        );
+    }
+
     float InteractionSystem::DistanceSquared(
         const SDL_FRect& first,
         const SDL_FRect& second
@@ -210,9 +221,33 @@ namespace DreamBox
                     object.Render(renderer, nearby);
                 }
             }
+            else if (const Door* door = dynamic_cast<const Door*>(&object))
+            {
+                if (m_doorRenderer)
+                {
+                    // In the existing Door logic, closed doors are solid;
+                    // opened doors are not. Keep door gameplay in Door.cpp.
+                    const bool open = !door->IsSolid();
+                    m_doorRenderer->Render(renderer, bounds, open);
+
+                    // Preserve the previous nearby yellow highlight.
+                    if (!open && nearby)
+                    {
+                        SDL_SetRenderDrawColor(
+                            renderer, 255, 220, 70, 255
+                        );
+                        SDL_RenderRect(renderer, &bounds);
+                    }
+                }
+                else
+                {
+                    // No dedicated renderer: let Door draw itself.
+                    object.Render(renderer, nearby);
+                }
+            }
             else
             {
-                // Doors and future non-chest objects are unchanged.
+                // Unknown interactable types retain their original rendering.
                 object.Render(renderer, nearby);
             }
         
