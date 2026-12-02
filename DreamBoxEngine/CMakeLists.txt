@@ -88,6 +88,7 @@ add_executable(
     src/Collision.cpp
     src/GameScene.cpp
     src/EditorScene.cpp
+    src/EditorMapIO.cpp
     src/MainMenuScene.cpp
     src/Text.cpp
     src/SettingsScene.cpp
@@ -117,6 +118,7 @@ add_executable(
     include/DreamBox/Scene.h
     include/DreamBox/GameScene.h
     include/DreamBox/EditorScene.h
+    include/DreamBox/EditorMapIO.h
     include/DreamBox/MainMenuScene.h
     include/DreamBox/Text.h
     include/DreamBox/SettingsScene.h
@@ -522,3 +524,18 @@ target_sources(
     PRIVATE
     ${DREAMBOX_MAP_FILES}
 )
+
+# ==================================
+# Editor Map File I/O Tests (no SDL required)
+# ==================================
+add_executable(
+    EditorMapIOTests
+    ../tests/EditorMapIOTests.cpp
+    src/EditorMapIO.cpp
+)
+target_include_directories(
+    EditorMapIOTests
+    PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+add_test(NAME EditorMapIOTests COMMAND EditorMapIOTests)

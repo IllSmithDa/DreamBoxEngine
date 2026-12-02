@@ -3,6 +3,7 @@
 #include "DreamBox/Scene.h"
 #include "DreamBox/Button.h"
 #include "DreamBox/Text.h"
+#include "DreamBox/EditorMapIO.h"
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
@@ -10,11 +11,13 @@
 #include <array>
 #include <memory>
 #include <optional>
+#include <filesystem>
+#include <string>
+#include <vector>
 
 namespace DreamBox
 {
-    // Phase 11B: an editable, in-memory 32x18 character map.
-    // Disk loading/saving and textured object previews are future phases.
+    // Phase 11C: editable maps with load/save and safe user-map storage.
     class EditorScene final : public Scene
     {
     public:
@@ -36,14 +39,34 @@ namespace DreamBox
         static constexpr float OriginX = 60.0f;
         static constexpr float OriginY = 132.0f;
 
-        using MapRow = std::array<char, Columns>;
-        using Map = std::array<MapRow, Rows>;
+        using Map = EditorMapIO::Grid;
+        using MapRow = EditorMapIO::Row;
+
+        enum class FileAction : int
+        {
+            New, Previous, Next, Load, Save, SaveAs, Refresh, Count
+        };
+        static constexpr int FileActionCount =
+            static_cast<int>(FileAction::Count);
+        enum class DiscardAction
+        {
+            None, New, Load, Back
+        };
 
         bool CellAt(float x, float y, SDL_Point& outCell) const;
         int PaletteAt(float x, float y) const;
         SDL_FRect PaletteBounds(int index) const;
 
         void PaintCell(const SDL_Point& cell, char marker);
+        void DoFileAction(FileAction action);
+        void RefreshFiles(const std::filesystem::path& preferred = {});
+        void UpdateFileLabels();
+        void SetStatus(const std::string& message);
+        bool AllowDiscard(DiscardAction action);
+        bool SaveMap(bool saveAs);
+        void ClearDraft();
+        void Browse(int direction);
+        std::string ShortName(const std::string& name, std::size_t max) const;
         void RenderMarker(
             SDL_Renderer* renderer,
             char marker,
@@ -51,6 +74,16 @@ namespace DreamBox
         ) const;
 
         Map m_map{};
+        SDL_Renderer* m_renderer = nullptr;
+        std::string m_regularFontPath;
+        std::filesystem::path m_bundledDir;
+        std::filesystem::path m_userDir;
+        std::filesystem::path m_editingPath;
+        std::vector<EditorMapIO::FileEntry> m_availableMaps;
+        std::size_t m_browseIndex = 0;
+        bool m_editingBundled = false;
+        bool m_dirty = false;
+        DiscardAction m_pendingDiscard = DiscardAction::None;
         int m_activeTool = 0;  // Floor by default.
         std::optional<SDL_Point> m_hoveredCell;
         std::optional<SDL_Point> m_selectedCell;
@@ -67,5 +100,10 @@ namespace DreamBox
         std::unique_ptr<Text> m_sidebarHint;
         std::array<std::unique_ptr<Text>, PaletteCount> m_paletteLabels;
         std::unique_ptr<Button> m_backButton;
+        std::array<std::unique_ptr<Button>, FileActionCount> m_fileButtons;
+        std::array<bool, FileActionCount> m_fileHovered{};
+        std::unique_ptr<Text> m_workingLabel;
+        std::unique_ptr<Text> m_browseLabel;
+        std::unique_ptr<Text> m_statusLabel;
     };
 }

@@ -6,7 +6,9 @@
 #include <SDL3/SDL_scancode.h>
 
 #include <array>
+#include <filesystem>
 #include <string>
+#include <utility>
 
 namespace DreamBox
 {
@@ -55,12 +57,8 @@ namespace DreamBox
     }
 
     EditorScene::EditorScene(SDL_Renderer* renderer)
+        : m_map(EditorMapIO::Blank()), m_renderer(renderer)
     {
-        // New unsaved draft: every cell begins as ordinary floor.
-        for (MapRow& row : m_map)
-        {
-            row.fill('.');
-        }
 
         if (!renderer)
         {
@@ -74,16 +72,20 @@ namespace DreamBox
             return;
         }
 
+        m_bundledDir = std::filesystem::path(basePath) / "assets" / "maps";
+        m_userDir = std::filesystem::path(basePath) / "user_maps";
+
         const std::string regularFont = std::string(basePath) +
             "assets/fonts/Montserrat/Montserrat-Regular.ttf";
+        m_regularFontPath = regularFont;
         const std::string boldFont = std::string(basePath) +
             "assets/fonts/Montserrat/Montserrat-Bold.ttf";
 
         m_titleText = std::make_unique<Text>(
             renderer, boldFont, 32.0f, "LEVEL EDITOR");
         m_helpText = std::make_unique<Text>(
-            renderer, regularFont, 15.0f,
-            "LEFT-CLICK/DRAG: PAINT    RIGHT-CLICK/DRAG: ERASE    ESC: MENU");
+            renderer, regularFont, 13.0f,
+            "LEFT-DRAG: PAINT     RIGHT-DRAG: ERASE     ESC: MENU (CONFIRMS IF UNSAVED)");
         m_sidebarTitle = std::make_unique<Text>(
             renderer, boldFont, 20.0f, "EDITOR TOOLS");
         m_sidebarHint = std::make_unique<Text>(
@@ -99,6 +101,26 @@ namespace DreamBox
             renderer,
             SDL_FRect{1000.0f, 566.0f, 204.0f, 55.0f},
             regularFont, 22.0f, "BACK");
+
+        // File controls sit beneath the editor grid, not inside the palette.
+        struct FileButtonDef { const char* title; SDL_FRect bounds; };
+        const std::array<FileButtonDef, FileActionCount> fileButtons{{
+            {"NEW",     {60.0f, 647.0f, 91.0f, 36.0f}},
+            {"<",       {157.0f, 647.0f, 49.0f, 36.0f}},
+            {">",       {212.0f, 647.0f, 49.0f, 36.0f}},
+            {"LOAD",    {267.0f, 647.0f, 91.0f, 36.0f}},
+            {"SAVE",    {364.0f, 647.0f, 91.0f, 36.0f}},
+            {"SAVE AS", {461.0f, 647.0f, 109.0f, 36.0f}},
+            {"REFRESH", {576.0f, 647.0f, 108.0f, 36.0f}}
+        }};
+        for (int i = 0; i < FileActionCount; ++i)
+        {
+            m_fileButtons[i] = std::make_unique<Button>(
+                renderer, fileButtons[i].bounds, regularFont,
+                14.0f, fileButtons[i].title);
+        }
+        RefreshFiles();
+        SetStatus("New map: place a spawn (P) before saving.");
     }
 
     bool EditorScene::CellAt(float x, float y, SDL_Point& outCell) const
@@ -180,6 +202,13 @@ namespace DreamBox
         if (current != marker)
         {
             current = marker;
+            if (!m_dirty)
+            {
+                m_dirty = true;
+                UpdateFileLabels();
+                SetStatus("Unsaved changes. SAVE or SAVE AS to keep them.");
+            }
+            m_pendingDiscard = DiscardAction::None;
             SDL_Log(
                 "EditorScene: placed '%c' at (column=%d, row=%d)",
                 marker, cell.x, cell.y);
@@ -191,7 +220,11 @@ namespace DreamBox
     {
         if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE))
         {
-            return SceneRequest::MainMenu;
+            if (AllowDiscard(DiscardAction::Back))
+            {
+                return SceneRequest::MainMenu;
+            }
+            return SceneRequest::None;
         }
 
         // Optional shortcuts in palette order: 1=Floor ... 8=Erase.
@@ -215,6 +248,11 @@ namespace DreamBox
         m_backHovered = m_backButton &&
             m_backButton->Contains(mouseX, mouseY);
         m_hoveredTool = PaletteAt(mouseX, mouseY);
+        for (int i = 0; i < FileActionCount; ++i)
+        {
+            m_fileHovered[i] = m_fileButtons[i] &&
+                m_fileButtons[i]->Contains(mouseX, mouseY);
+        }
 
         SDL_Point hovered{};
         if (CellAt(mouseX, mouseY, hovered))
@@ -251,13 +289,30 @@ namespace DreamBox
             if (m_backButton && m_backButton->Contains(clickX, clickY))
             {
                 m_wasRightDown = rightDown;
-                return SceneRequest::MainMenu;
+                if (AllowDiscard(DiscardAction::Back))
+                {
+                    return SceneRequest::MainMenu;
+                }
+                return SceneRequest::None;
+            }
+
+            for (int i = 0; i < FileActionCount; ++i)
+            {
+                if (m_fileButtons[i] &&
+                    m_fileButtons[i]->Contains(clickX, clickY))
+                {
+                    m_leftPainting = false;
+                    DoFileAction(static_cast<FileAction>(i));
+                    m_wasRightDown = rightDown;
+                    return SceneRequest::None;
+                }
             }
 
             const int paletteIndex = PaletteAt(clickX, clickY);
             if (paletteIndex >= 0)
             {
                 m_activeTool = paletteIndex;
+                m_pendingDiscard = DiscardAction::None;
                 m_leftPainting = false;  // Dragging off the palette won't paint.
                 SDL_Log("EditorScene: selected tool %s", Palette[paletteIndex].label);
             }
@@ -295,6 +350,206 @@ namespace DreamBox
 
         m_wasRightDown = rightDown;
         return SceneRequest::None;
+    }
+
+    std::string EditorScene::ShortName(
+        const std::string& name, std::size_t max) const
+    {
+        if (name.size() <= max) return name;
+        return name.substr(0, max > 3 ? max - 3 : 0) + "...";
+    }
+
+    void EditorScene::SetStatus(const std::string& message)
+    {
+        SDL_Log("EditorScene: %s", message.c_str());
+        if (m_renderer && !m_regularFontPath.empty())
+        {
+            m_statusLabel = std::make_unique<Text>(
+                m_renderer, m_regularFontPath, 12.0f,
+                ShortName(message, 108));
+        }
+    }
+
+    void EditorScene::UpdateFileLabels()
+    {
+        if (!m_renderer || m_regularFontPath.empty()) return;
+
+        const std::string name = m_editingPath.empty()
+            ? "UNTITLED"
+            : m_editingPath.filename().string();
+        const std::string label =
+            "EDITING: " + ShortName(name, 36) +
+            (m_editingBundled ? "  [BUNDLED / READ-ONLY]" : "") +
+            (m_dirty ? "  * UNSAVED" : "");
+        m_workingLabel = std::make_unique<Text>(
+            m_renderer, m_regularFontPath, 13.0f, label);
+
+        std::string browse;
+        if (m_availableMaps.empty())
+        {
+            browse = "NO MAP FILES";
+        }
+        else
+        {
+            const auto& selected = m_availableMaps[m_browseIndex];
+            browse = (selected.bundled ? "BUILT-IN: " : "USER: ") +
+                ShortName(selected.name, 20) + "  (" +
+                std::to_string(m_browseIndex + 1) + "/" +
+                std::to_string(m_availableMaps.size()) + ")";
+        }
+        m_browseLabel = std::make_unique<Text>(
+            m_renderer, m_regularFontPath, 12.0f, browse);
+    }
+
+    void EditorScene::RefreshFiles(const std::filesystem::path& preferred)
+    {
+        const std::filesystem::path prior =
+            preferred.empty() && !m_availableMaps.empty()
+                ? m_availableMaps[m_browseIndex].path : preferred;
+        m_availableMaps = EditorMapIO::List(m_bundledDir, m_userDir);
+        m_browseIndex = 0;
+        for (std::size_t i = 0; i < m_availableMaps.size(); ++i)
+        {
+            if (m_availableMaps[i].path == prior)
+            {
+                m_browseIndex = i;
+                break;
+            }
+        }
+        m_pendingDiscard = DiscardAction::None;
+        UpdateFileLabels();
+    }
+
+    void EditorScene::Browse(int direction)
+    {
+        if (m_availableMaps.empty())
+        {
+            SetStatus("No .txt maps found; create and save a new map first.");
+            return;
+        }
+        const int count = static_cast<int>(m_availableMaps.size());
+        const int selected = static_cast<int>(m_browseIndex);
+        m_browseIndex = static_cast<std::size_t>(
+            (selected + direction + count) % count);
+        m_pendingDiscard = DiscardAction::None;
+        UpdateFileLabels();
+        SetStatus("Selected " + m_availableMaps[m_browseIndex].name +
+                  "; click LOAD to open it.");
+    }
+
+    bool EditorScene::AllowDiscard(DiscardAction action)
+    {
+        if (!m_dirty)
+        {
+            m_pendingDiscard = DiscardAction::None;
+            return true;
+        }
+        if (m_pendingDiscard == action)
+        {
+            m_pendingDiscard = DiscardAction::None;
+            return true;
+        }
+        m_pendingDiscard = action;
+        const char* label = action == DiscardAction::New ? "NEW"
+            : action == DiscardAction::Load ? "LOAD" : "BACK / ESC";
+        SetStatus(std::string("Unsaved changes: press ") + label +
+                  " again to discard them.");
+        return false;
+    }
+
+    void EditorScene::ClearDraft()
+    {
+        m_map = EditorMapIO::Blank();
+        m_selectedCell.reset();
+        m_editingPath.clear();
+        m_editingBundled = false;
+        m_dirty = false;
+        m_pendingDiscard = DiscardAction::None;
+        UpdateFileLabels();
+        SetStatus("New blank map. Place a player spawn (P) before saving.");
+    }
+
+    bool EditorScene::SaveMap(bool saveAs)
+    {
+        const bool createNew = saveAs || m_editingPath.empty() ||
+            m_editingBundled;
+        const std::filesystem::path destination = createNew
+            ? EditorMapIO::NextAvailableName(m_bundledDir, m_userDir)
+            : m_editingPath;
+
+        if (destination.empty())
+        {
+            SetStatus("Could not select an available level filename.");
+            return false;
+        }
+        std::string error;
+        if (!EditorMapIO::Write(destination, m_map, !createNew, error))
+        {
+            SetStatus("SAVE FAILED: " + error);
+            return false;
+        }
+        m_editingPath = destination;
+        m_editingBundled = false;
+        m_dirty = false;
+        m_pendingDiscard = DiscardAction::None;
+        RefreshFiles(destination);
+        SetStatus("Saved user_maps/" + destination.filename().string() +
+                  (createNew ? " (new file)." : " (previous copy in .bak)."));
+        return true;
+    }
+
+    void EditorScene::DoFileAction(FileAction action)
+    {
+        switch (action)
+        {
+        case FileAction::New:
+            if (AllowDiscard(DiscardAction::New)) ClearDraft();
+            break;
+        case FileAction::Previous:
+            Browse(-1);
+            break;
+        case FileAction::Next:
+            Browse(1);
+            break;
+        case FileAction::Load:
+            if (m_availableMaps.empty())
+            {
+                SetStatus("No maps available to load.");
+                break;
+            }
+            if (!AllowDiscard(DiscardAction::Load)) break;
+            {
+                const auto entry = m_availableMaps[m_browseIndex];
+                Map loaded = EditorMapIO::Blank();
+                std::string error;
+                if (!EditorMapIO::Read(entry.path, loaded, error))
+                {
+                    SetStatus("LOAD FAILED: " + error);
+                    break;
+                }
+                m_map = loaded;
+                m_editingPath = entry.path;
+                m_editingBundled = entry.bundled;
+                m_dirty = false;
+                m_selectedCell.reset();
+                UpdateFileLabels();
+                SetStatus("Loaded " + entry.name +
+                    (entry.bundled ? " (bundled, save makes a copy)." : " (user map)."));
+            }
+            break;
+        case FileAction::Save:
+            SaveMap(false);
+            break;
+        case FileAction::SaveAs:
+            SaveMap(true);
+            break;
+        case FileAction::Refresh:
+            RefreshFiles();
+            SetStatus("Map file list refreshed.");
+            break;
+        case FileAction::Count:
+            break;
+        }
     }
 
     void EditorScene::RenderMarker(
@@ -366,7 +621,11 @@ namespace DreamBox
         }
         if (m_helpText)
         {
-            m_helpText->RenderCentered(renderer, 640.0f, 92.0f);
+            m_helpText->RenderCentered(renderer, 640.0f, 78.0f);
+        }
+        if (m_workingLabel)
+        {
+            m_workingLabel->RenderCentered(renderer, 640.0f, 108.0f);
         }
 
         // Draw map cells and their in-memory character markers.
@@ -483,6 +742,23 @@ namespace DreamBox
         if (m_backButton)
         {
             m_backButton->Render(renderer, false, m_backHovered);
+        }
+
+        // File-management toolbar and current browser selection.
+        for (int i = 0; i < FileActionCount; ++i)
+        {
+            if (m_fileButtons[i])
+            {
+                m_fileButtons[i]->Render(renderer, false, m_fileHovered[i]);
+            }
+        }
+        if (m_browseLabel)
+        {
+            m_browseLabel->RenderCentered(renderer, 826.0f, 663.0f);
+        }
+        if (m_statusLabel)
+        {
+            m_statusLabel->RenderCentered(renderer, 640.0f, 704.0f);
         }
     }
 }
