@@ -4,6 +4,7 @@
 #include <SDL3/SDL_log.h>
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_scancode.h>
+#include <SDL3/SDL_keyboard.h>
 
 #include <array>
 #include <filesystem>
@@ -96,6 +97,7 @@ namespace DreamBox
     EditorScene::EditorScene(SDL_Renderer* renderer)
         : m_map(EditorMapIO::Blank()), m_renderer(renderer)
     {
+        m_history.Reset(m_map);
 
         if (!renderer)
         {
@@ -136,7 +138,7 @@ namespace DreamBox
             renderer, boldFont, 32.0f, "LEVEL EDITOR");
         m_helpText = std::make_unique<Text>(
             renderer, regularFont, 13.0f,
-            "LEFT-DRAG: PAINT     RIGHT-DRAG: ERASE     ESC: MENU (CONFIRMS IF UNSAVED)");
+            "DRAG: PAINT / ERASE     CTRL+Z: UNDO     CTRL+Y: REDO     ESC: MENU");
         m_sidebarTitle = std::make_unique<Text>(
             renderer, boldFont, 20.0f, "EDITOR TOOLS");
         m_sidebarHint = std::make_unique<Text>(
@@ -147,6 +149,15 @@ namespace DreamBox
             m_paletteLabels[i] = std::make_unique<Text>(
                 renderer, regularFont, 13.0f, Palette[i].label);
         }
+
+        m_undoButton = std::make_unique<Button>(
+            renderer,
+            SDL_FRect{60.0f, 75.0f, 100.0f, 37.0f},
+            regularFont, 15.0f, "UNDO");
+        m_redoButton = std::make_unique<Button>(
+            renderer,
+            SDL_FRect{170.0f, 75.0f, 100.0f, 37.0f},
+            regularFont, 15.0f, "REDO");
 
         m_backButton = std::make_unique<Button>(
             renderer,
@@ -242,6 +253,10 @@ namespace DreamBox
             return;
         }
 
+        // Record the map just before the first actual change in a drag.
+        // Repainting the same cell does not create history entries.
+        m_history.BeginStroke(m_map);
+
         // Only one player spawn may exist in a text-map level.
         if (marker == 'P')
         {
@@ -260,11 +275,11 @@ namespace DreamBox
         if (current != marker)
         {
             current = marker;
-            if (!m_dirty)
+            const bool wasDirty = m_dirty;
+            UpdateDirtyState();
+            if (!wasDirty && m_dirty)
             {
-                m_dirty = true;
-                UpdateFileLabels();
-                SetStatus("Unsaved changes. SAVE or SAVE AS to keep them.");
+                SetStatus("Unsaved changes. Ctrl+Z to undo, SAVE to keep.");
             }
             m_pendingDiscard = DiscardAction::None;
             SDL_Log(
@@ -272,6 +287,55 @@ namespace DreamBox
                 marker, cell.x, cell.y);
         }
         m_selectedCell = cell;
+    }
+
+    void EditorScene::UpdateDirtyState()
+    {
+        const bool nowDirty = m_history.IsDirty(m_map);
+        if (nowDirty != m_dirty)
+        {
+            m_dirty = nowDirty;
+            UpdateFileLabels();
+        }
+    }
+
+    void EditorScene::EndPaintStroke()
+    {
+        if (m_history.EndStroke(m_map))
+        {
+            SDL_Log("EditorScene: edit recorded (undo=%zu, redo=%zu)",
+                m_history.UndoCount(), m_history.RedoCount());
+        }
+    }
+
+    void EditorScene::UndoEdit()
+    {
+        EndPaintStroke();
+        m_leftPainting = false;
+        m_rightErasing = false;
+        if (!m_history.Undo(m_map))
+        {
+            SetStatus("Nothing to undo.");
+            return;
+        }
+        m_pendingDiscard = DiscardAction::None;
+        UpdateDirtyState();
+        SetStatus("Undo complete. Ctrl+Y to redo.");
+    }
+
+    void EditorScene::RedoEdit()
+    {
+        EndPaintStroke();
+        m_leftPainting = false;
+        m_rightErasing = false;
+        if (!m_history.Redo(m_map))
+        {
+            SetStatus("Nothing to redo.");
+            return;
+        }
+        m_pendingDiscard = DiscardAction::None;
+        UpdateDirtyState();
+        SetStatus("Redo complete. Ctrl+Z to undo.");
     }
 
     bool EditorScene::CanLaunchPlaytest()
@@ -303,14 +367,32 @@ namespace DreamBox
 
     SceneRequest EditorScene::Update(const Input& input, float)
     {
+        // Keyboard shortcuts are recognized before pointer painting.
+        // Ctrl+Shift+Z is an alternative to Ctrl+Y for Redo.
+        const SDL_Keymod mods = SDL_GetModState();
+        const bool controlHeld = (mods & SDL_KMOD_CTRL) != 0;
+        if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_Z))
+        {
+            if ((mods & SDL_KMOD_SHIFT) != 0) RedoEdit();
+            else UndoEdit();
+            return SceneRequest::None;
+        }
+        if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_Y))
+        {
+            RedoEdit();
+            return SceneRequest::None;
+        }
+
         if (input.IsKeyPressed(SDL_SCANCODE_F5))
         {
+            EndPaintStroke();
             return CanLaunchPlaytest()
                 ? SceneRequest::StartPlaytest : SceneRequest::None;
         }
 
         if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE))
         {
+            EndPaintStroke();
             if (AllowDiscard(DiscardAction::Back))
             {
                 return SceneRequest::MainMenu;
@@ -336,6 +418,10 @@ namespace DreamBox
 
         const float mouseX = input.GetMouseX();
         const float mouseY = input.GetMouseY();
+        m_undoHovered = m_undoButton &&
+            m_undoButton->Contains(mouseX, mouseY);
+        m_redoHovered = m_redoButton &&
+            m_redoButton->Contains(mouseX, mouseY);
         m_backHovered = m_backButton &&
             m_backButton->Contains(mouseX, mouseY);
         m_playtestHovered = m_playtestButton &&
@@ -365,6 +451,11 @@ namespace DreamBox
         const bool rightDown = (buttons & SDL_BUTTON_RMASK) != 0;
         const bool rightPressed = rightDown && !m_wasRightDown;
 
+        if ((!leftDown && m_leftPainting) ||
+            (!rightDown && m_rightErasing))
+        {
+            EndPaintStroke();
+        }
         if (!leftDown)
         {
             m_leftPainting = false;
@@ -379,9 +470,23 @@ namespace DreamBox
             const float clickX = input.GetClickX();
             const float clickY = input.GetClickY();
 
+            if (m_undoButton && m_undoButton->Contains(clickX, clickY))
+            {
+                UndoEdit();
+                m_wasRightDown = rightDown;
+                return SceneRequest::None;
+            }
+            if (m_redoButton && m_redoButton->Contains(clickX, clickY))
+            {
+                RedoEdit();
+                m_wasRightDown = rightDown;
+                return SceneRequest::None;
+            }
+
             if (m_playtestButton &&
                 m_playtestButton->Contains(clickX, clickY))
             {
+                EndPaintStroke();
                 m_leftPainting = false;
                 m_wasRightDown = rightDown;
                 return CanLaunchPlaytest()
@@ -390,6 +495,7 @@ namespace DreamBox
 
             if (m_backButton && m_backButton->Contains(clickX, clickY))
             {
+                EndPaintStroke();
                 m_wasRightDown = rightDown;
                 if (AllowDiscard(DiscardAction::Back))
                 {
@@ -403,6 +509,7 @@ namespace DreamBox
                 if (m_fileButtons[i] &&
                     m_fileButtons[i]->Contains(clickX, clickY))
                 {
+                    EndPaintStroke();
                     m_leftPainting = false;
                     DoFileAction(static_cast<FileAction>(i));
                     m_wasRightDown = rightDown;
@@ -562,6 +669,7 @@ namespace DreamBox
     void EditorScene::ClearDraft()
     {
         m_map = EditorMapIO::Blank();
+        m_history.Reset(m_map);
         m_selectedCell.reset();
         m_editingPath.clear();
         m_editingBundled = false;
@@ -592,6 +700,7 @@ namespace DreamBox
         }
         m_editingPath = destination;
         m_editingBundled = false;
+        m_history.MarkSaved(m_map);
         m_dirty = false;
         m_pendingDiscard = DiscardAction::None;
         RefreshFiles(destination);
@@ -602,6 +711,7 @@ namespace DreamBox
 
     void EditorScene::DoFileAction(FileAction action)
     {
+        EndPaintStroke();
         switch (action)
         {
         case FileAction::New:
@@ -630,6 +740,7 @@ namespace DreamBox
                     break;
                 }
                 m_map = loaded;
+                m_history.Reset(m_map);
                 m_editingPath = entry.path;
                 m_editingBundled = entry.bundled;
                 m_dirty = false;
@@ -901,6 +1012,14 @@ namespace DreamBox
             }
         }
 
+        if (m_undoButton)
+        {
+            m_undoButton->Render(renderer, false, m_undoHovered);
+        }
+        if (m_redoButton)
+        {
+            m_redoButton->Render(renderer, false, m_redoHovered);
+        }
         if (m_backButton)
         {
             m_backButton->Render(renderer, false, m_backHovered);

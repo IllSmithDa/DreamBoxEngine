@@ -4,6 +4,7 @@
 #include "DreamBox/Button.h"
 #include "DreamBox/Text.h"
 #include "DreamBox/EditorMapIO.h"
+#include "DreamBox/EditorHistory.h"
 #include "DreamBox/Texture.h"
 
 #include <SDL3/SDL_rect.h>
@@ -18,7 +19,7 @@
 
 namespace DreamBox
 {
-    // Phase 11D: editable maps, safe file storage, and sprite previews.
+    // Phase 11F: editor sprite previews, persistence, play-testing, undo/redo.
     class EditorScene final : public Scene
     {
     public:
@@ -62,6 +63,10 @@ namespace DreamBox
         SDL_FRect PaletteBounds(int index) const;
 
         void PaintCell(const SDL_Point& cell, char marker);
+        void EndPaintStroke();
+        void UndoEdit();
+        void RedoEdit();
+        void UpdateDirtyState();
         void DoFileAction(FileAction action);
         void RefreshFiles(const std::filesystem::path& preferred = {});
         void UpdateFileLabels();
@@ -86,6 +91,7 @@ namespace DreamBox
         ) const;
 
         Map m_map{};
+        EditorHistory m_history;
         // Visual previews only; never creates/interacts with gameplay objects.
         std::unique_ptr<Texture> m_terrainTexture; // 32x16: floor, wall
         std::unique_ptr<Texture> m_chestTexture;   // 64x32: closed, open
@@ -116,6 +122,10 @@ namespace DreamBox
         std::unique_ptr<Text> m_sidebarTitle;
         std::unique_ptr<Text> m_sidebarHint;
         std::array<std::unique_ptr<Text>, PaletteCount> m_paletteLabels;
+        std::unique_ptr<Button> m_undoButton;
+        std::unique_ptr<Button> m_redoButton;
+        bool m_undoHovered = false;
+        bool m_redoHovered = false;
         std::unique_ptr<Button> m_backButton;
         std::unique_ptr<Button> m_playtestButton;
         bool m_playtestHovered = false;
