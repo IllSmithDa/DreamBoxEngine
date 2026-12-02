@@ -1,6 +1,7 @@
 #include "DreamBox/EditorMapIO.h"
 
 #include <algorithm>
+#include <cctype>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -281,4 +282,237 @@ namespace DreamBox
         }
         return {};
     }
+    namespace
+    {
+        // Keep map names portable across Windows, Linux, and Git.
+        bool NormalizeName(std::string name, std::string& result,
+                           std::string& error)
+        {
+            if (name.size() >= 4 && name.substr(name.size() - 4) == ".txt")
+            {
+                name.resize(name.size() - 4);
+            }
+            if (name.empty() || name.size() > 48)
+            {
+                error = "Map name must contain 1-48 characters";
+                return false;
+            }
+            for (unsigned char ch : name)
+            {
+                if (!(std::isalnum(ch) && ch < 128) && ch != '_' && ch != '-')
+                {
+                    error = "Use only letters, digits, underscores, or hyphens";
+                    return false;
+                }
+            }
+            std::string upper = name;
+            std::transform(upper.begin(), upper.end(), upper.begin(),
+                           [](unsigned char c) { return static_cast<char>(std::toupper(c)); });
+            if (upper == "CON" || upper == "PRN" || upper == "AUX" ||
+                upper == "NUL" || (upper.size() == 4 &&
+                (upper.substr(0, 3) == "COM" || upper.substr(0, 3) == "LPT") &&
+                upper[3] >= '1' && upper[3] <= '9'))
+            {
+                error = "That filename is reserved on Windows";
+                return false;
+            }
+            result = name + ".txt";
+            return true;
+        }
+
+        bool EnsureUserDirectory(const fs::path& userDirectory, std::string& error)
+        {
+            std::error_code ec;
+            if (fs::is_symlink(userDirectory, ec))
+            {
+                error = "user_maps may not be a symbolic link";
+                return false;
+            }
+            ec.clear();
+            fs::create_directories(userDirectory, ec);
+            if (ec)
+            {
+                error = "Cannot create user_maps: " + ec.message();
+                return false;
+            }
+            return true;
+        }
+
+        bool IsUserMap(const fs::path& selected, const fs::path& userDirectory,
+                       std::string& error)
+        {
+            std::error_code ec;
+            const auto absoluteFile = fs::absolute(selected, ec).lexically_normal();
+            if (ec)
+            {
+                error = "Invalid map path";
+                return false;
+            }
+            const auto absoluteDir = fs::absolute(userDirectory, ec).lexically_normal();
+            if (ec || absoluteFile.parent_path() != absoluteDir ||
+                absoluteFile.extension() != ".txt")
+            {
+                error = "Only maps directly inside user_maps can be changed";
+                return false;
+            }
+            ec.clear();
+            if (fs::is_symlink(selected, ec) ||
+                !fs::is_regular_file(selected, ec))
+            {
+                error = "Selected map is missing, unsafe, or not a regular file";
+                return false;
+            }
+            return true;
+        }
+
+        bool AvailableTarget(const fs::path& target,
+                             const fs::path& bundledDirectory)
+        {
+            std::error_code ec;
+            if (fs::exists(target, ec) || ec) return false;
+            ec.clear();
+            if (fs::exists(bundledDirectory / target.filename(), ec) || ec)
+                return false;
+            return true;
+        }
+    }
+
+    bool EditorMapIO::ImportMap(const fs::path& source,
+                                const fs::path& bundledDirectory,
+                                const fs::path& userDirectory,
+                                fs::path& imported, std::string& error)
+    {
+        imported.clear();
+        std::error_code ec;
+        if (source.extension() != ".txt" || fs::is_symlink(source, ec) ||
+            !fs::is_regular_file(source, ec))
+        {
+            error = "Choose an ordinary .txt map file";
+            return false;
+        }
+        ec.clear();
+        const auto byteCount = fs::file_size(source, ec);
+        if (ec || byteCount > 8192)
+        {
+            error = "External map is too large or cannot be inspected";
+            return false;
+        }
+        Grid pending = Blank();
+        if (!Read(source, pending, error)) return false;
+        if (!Validate(pending, true, error)) return false;
+        if (!EnsureUserDirectory(userDirectory, error)) return false;
+
+        std::string base = source.stem().string();
+        // Sanitizing an imported filename does not change the map contents.
+        for (char& c : base)
+        {
+            if (!(static_cast<unsigned char>(c) < 128 &&
+                  std::isalnum(static_cast<unsigned char>(c))) &&
+                c != '_' && c != '-') c = '_';
+        }
+        if (base.size() > 38) base.resize(38);
+        if (base.empty()) base = "imported_map";
+        std::string filename;
+        if (!NormalizeName(base, filename, error))
+        {
+            base = "imported_map";
+            if (!NormalizeName(base, filename, error)) return false;
+        }
+        fs::path target = userDirectory / filename;
+        for (int n = 2; !AvailableTarget(target, bundledDirectory); ++n)
+        {
+            if (n > 9999)
+            {
+                error = "No available filename for imported map";
+                return false;
+            }
+            target = userDirectory / (base + "_" + std::to_string(n) + ".txt");
+        }
+        // Write the parsed grid; never copy potentially malformed source bytes.
+        if (!Write(target, pending, false, error)) return false;
+        imported = target;
+        return true;
+    }
+
+    bool EditorMapIO::RenameUserMap(const fs::path& selected,
+                                   const fs::path& bundledDirectory,
+                                   const fs::path& userDirectory,
+                                   const std::string& newName,
+                                   fs::path& renamed, std::string& error)
+    {
+        renamed.clear();
+        if (!EnsureUserDirectory(userDirectory, error) ||
+            !IsUserMap(selected, userDirectory, error)) return false;
+        std::string filename;
+        if (!NormalizeName(newName, filename, error)) return false;
+        const fs::path target = userDirectory / filename;
+        if (target == selected)
+        {
+            renamed = selected;
+            return true;
+        }
+        if (!AvailableTarget(target, bundledDirectory))
+        {
+            error = "That filename already exists (or is reserved by a bundled map)";
+            return false;
+        }
+        std::error_code ec;
+        fs::rename(selected, target, ec);
+        if (ec)
+        {
+            error = "Unable to rename map: " + ec.message();
+            return false;
+        }
+        // The original backup intentionally remains at the old name.
+        renamed = target;
+        return true;
+    }
+
+    bool EditorMapIO::TrashUserMap(const fs::path& selected,
+                                  const fs::path& userDirectory,
+                                  fs::path& trashed, std::string& error)
+    {
+        trashed.clear();
+        if (!EnsureUserDirectory(userDirectory, error) ||
+            !IsUserMap(selected, userDirectory, error)) return false;
+        const fs::path trashDir = userDirectory / ".trash";
+        std::error_code ec;
+        if (fs::is_symlink(trashDir, ec))
+        {
+            error = "Trash directory may not be a symbolic link";
+            return false;
+        }
+        ec.clear();
+        fs::create_directories(trashDir, ec);
+        if (ec)
+        {
+            error = "Cannot create trash folder: " + ec.message();
+            return false;
+        }
+        fs::path target = trashDir / selected.filename();
+        for (int n = 2; fs::exists(target, ec) && !ec; ++n)
+        {
+            if (n > 9999)
+            {
+                error = "Trash contains too many duplicate filenames";
+                return false;
+            }
+            target = trashDir / (selected.stem().string() + "_" +
+                                std::to_string(n) + ".txt");
+        }
+        if (ec)
+        {
+            error = "Cannot inspect trash destination: " + ec.message();
+            return false;
+        }
+        fs::rename(selected, target, ec);
+        if (ec)
+        {
+            error = "Could not move map to trash: " + ec.message();
+            return false;
+        }
+        trashed = target;
+        return true;
+    }
+
 }

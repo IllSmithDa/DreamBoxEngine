@@ -9,9 +9,11 @@
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
+#include <SDL3/SDL_dialog.h>
 
 #include <array>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <filesystem>
 #include <string>
@@ -49,7 +51,8 @@ namespace DreamBox
 
         enum class FileAction : int
         {
-            New, Previous, Next, Load, Save, SaveAs, Refresh, Count
+            New, Previous, Next, Load, Save, SaveAs, Refresh,
+            Import, Rename, Delete, Count
         };
         static constexpr int FileActionCount =
             static_cast<int>(FileAction::Count);
@@ -76,6 +79,23 @@ namespace DreamBox
         bool CanLaunchPlaytest();
         void ClearDraft();
         void Browse(int direction);
+        void OpenImportDialog();
+        void OpenRenameDialog();
+        void CheckDialogResult();
+        void RenameSelected(const std::filesystem::path& chosen);
+        void DeleteSelected();
+
+        enum class FileDialogMode { None, Import, Rename };
+        struct FileDialogState
+        {
+            std::mutex mutex;
+            bool done = false;
+            bool canceled = false;
+            std::string pathUtf8;
+            std::string error;
+        };
+        static void SDLCALL OnFileDialogResult(
+            void* userdata, const char* const* filelist, int filter);
         std::string ShortName(const std::string& name, std::size_t max) const;
         void RenderTerrain(
             SDL_Renderer* renderer,
@@ -105,6 +125,10 @@ namespace DreamBox
         std::vector<EditorMapIO::FileEntry> m_availableMaps;
         std::size_t m_browseIndex = 0;
         bool m_editingBundled = false;
+        FileDialogMode m_dialogMode = FileDialogMode::None;
+        std::shared_ptr<FileDialogState> m_fileDialog;
+        std::filesystem::path m_dialogTarget;
+        std::filesystem::path m_deleteConfirmation;
         bool m_dirty = false;
         DiscardAction m_pendingDiscard = DiscardAction::None;
         int m_activeTool = 0;  // Floor by default.

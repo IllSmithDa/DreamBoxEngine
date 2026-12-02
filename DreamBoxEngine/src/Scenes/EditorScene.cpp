@@ -5,6 +5,7 @@
 #include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_scancode.h>
 #include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_dialog.h>
 
 #include <array>
 #include <filesystem>
@@ -71,6 +72,9 @@ namespace DreamBox
                 label, expectedWidth, expectedHeight);
             return texture;
         }
+
+        // Filters have static storage: SDL dialogs can finish asynchronously.
+        const SDL_DialogFileFilter MapFilters[] = {{"DreamBox map files", "txt"}};
 
         constexpr float PaletteLeft = 995.0f;
         constexpr float PaletteTop = 218.0f;
@@ -180,7 +184,10 @@ namespace DreamBox
             {"LOAD",    {267.0f, 647.0f, 91.0f, 36.0f}},
             {"SAVE",    {364.0f, 647.0f, 91.0f, 36.0f}},
             {"SAVE AS", {461.0f, 647.0f, 109.0f, 36.0f}},
-            {"REFRESH", {576.0f, 647.0f, 108.0f, 36.0f}}
+            {"REFRESH", {576.0f, 647.0f, 108.0f, 36.0f}},
+            {"IMPORT",  {690.0f, 647.0f, 85.0f, 36.0f}},
+            {"RENAME",  {781.0f, 647.0f, 88.0f, 36.0f}},
+            {"DELETE",  {875.0f, 647.0f, 85.0f, 36.0f}}
         }};
         for (int i = 0; i < FileActionCount; ++i)
         {
@@ -367,6 +374,13 @@ namespace DreamBox
 
     SceneRequest EditorScene::Update(const Input& input, float)
     {
+        if (m_dialogMode != FileDialogMode::None)
+        {
+            // SDL file dialogs are asynchronous. Ignore scene inputs until
+            // the callback has handed a result back to the main thread.
+            CheckDialogResult();
+            return SceneRequest::None;
+        }
         // Keyboard shortcuts are recognized before pointer painting.
         // Ctrl+Shift+Z is an alternative to Ctrl+Y for Redo.
         const SDL_Keymod mods = SDL_GetModState();
@@ -469,6 +483,13 @@ namespace DreamBox
         {
             const float clickX = input.GetClickX();
             const float clickY = input.GetClickY();
+            // Delete confirmation requires consecutive clicks on DELETE.
+            const int deleteIndex = static_cast<int>(FileAction::Delete);
+            if (!m_fileButtons[deleteIndex] ||
+                !m_fileButtons[deleteIndex]->Contains(clickX, clickY))
+            {
+                m_deleteConfirmation.clear();
+            }
 
             if (m_undoButton && m_undoButton->Contains(clickX, clickY))
             {
@@ -626,6 +647,7 @@ namespace DreamBox
             }
         }
         m_pendingDiscard = DiscardAction::None;
+        m_deleteConfirmation.clear();
         UpdateFileLabels();
     }
 
@@ -641,6 +663,7 @@ namespace DreamBox
         m_browseIndex = static_cast<std::size_t>(
             (selected + direction + count) % count);
         m_pendingDiscard = DiscardAction::None;
+        m_deleteConfirmation.clear();
         UpdateFileLabels();
         SetStatus("Selected " + m_availableMaps[m_browseIndex].name +
                   "; click LOAD to open it.");
@@ -675,6 +698,7 @@ namespace DreamBox
         m_editingBundled = false;
         m_dirty = false;
         m_pendingDiscard = DiscardAction::None;
+        m_deleteConfirmation.clear();
         UpdateFileLabels();
         SetStatus("New blank map. Place a player spawn (P) before saving.");
     }
@@ -760,9 +784,207 @@ namespace DreamBox
             RefreshFiles();
             SetStatus("Map file list refreshed.");
             break;
+        case FileAction::Import:
+            OpenImportDialog();
+            break;
+        case FileAction::Rename:
+            OpenRenameDialog();
+            break;
+        case FileAction::Delete:
+            DeleteSelected();
+            break;
         case FileAction::Count:
             break;
         }
+    }
+
+    // SDL may call the native file dialog callback from another thread.
+    // The callback only copies the result into shared state under a mutex.
+    // It never modifies EditorScene or renders anything.
+    void SDLCALL EditorScene::OnFileDialogResult(
+        void* userdata, const char* const* filelist, int)
+    {
+        using Token = std::shared_ptr<FileDialogState>;
+        std::unique_ptr<Token> token(static_cast<Token*>(userdata));
+        auto state = *token;
+        std::lock_guard<std::mutex> lock(state->mutex);
+        if (!filelist)
+        {
+            state->error = "Native file dialog failed";
+        }
+        else if (!filelist[0])
+        {
+            state->canceled = true;
+        }
+        else
+        {
+            state->pathUtf8 = filelist[0];
+        }
+        state->done = true;
+    }
+
+    void EditorScene::OpenImportDialog()
+    {
+        if (m_dialogMode != FileDialogMode::None) return;
+        m_fileDialog = std::make_shared<FileDialogState>();
+        m_dialogMode = FileDialogMode::Import;
+        m_dialogTarget.clear();
+        const std::string initial = m_userDir.string() + "/";
+        SDL_ShowOpenFileDialog(
+            OnFileDialogResult,
+            new std::shared_ptr<FileDialogState>(m_fileDialog),
+            SDL_GetRenderWindow(m_renderer),
+            MapFilters, 1, initial.c_str(), false);
+        SetStatus("IMPORT: choose an external 32x18 .txt map with one spawn.");
+    }
+
+    void EditorScene::OpenRenameDialog()
+    {
+        if (m_dialogMode != FileDialogMode::None) return;
+        if (m_availableMaps.empty())
+        {
+            SetStatus("RENAME: no map selected.");
+            return;
+        }
+        const auto& entry = m_availableMaps[m_browseIndex];
+        if (entry.bundled)
+        {
+            SetStatus("RENAME: bundled maps are read-only; Save As first.");
+            return;
+        }
+        std::error_code ec;
+        std::filesystem::create_directories(m_userDir, ec);
+        if (ec)
+        {
+            SetStatus("RENAME: cannot open user_maps directory.");
+            return;
+        }
+        m_dialogTarget = entry.path;
+        m_fileDialog = std::make_shared<FileDialogState>();
+        m_dialogMode = FileDialogMode::Rename;
+        // Native Save As dialog provides an ordinary filename field. It
+        // does NOT write anything; EditorMapIO performs the rename afterward.
+        const std::string initial = entry.path.string();
+        SDL_ShowSaveFileDialog(
+            OnFileDialogResult,
+            new std::shared_ptr<FileDialogState>(m_fileDialog),
+            SDL_GetRenderWindow(m_renderer),
+            MapFilters, 1, initial.c_str());
+        SetStatus("RENAME: choose a NEW .txt filename inside user_maps.");
+    }
+
+    void EditorScene::CheckDialogResult()
+    {
+        auto state = m_fileDialog;
+        if (!state) return;
+        std::string chosen, failure;
+        bool canceled = false;
+        {
+            std::lock_guard<std::mutex> lock(state->mutex);
+            if (!state->done) return;
+            chosen = std::move(state->pathUtf8);
+            failure = std::move(state->error);
+            canceled = state->canceled;
+        }
+        const FileDialogMode mode = m_dialogMode;
+        m_dialogMode = FileDialogMode::None;
+        m_fileDialog.reset();
+        if (!failure.empty())
+        {
+            SetStatus("FILE DIALOG: " + failure);
+            return;
+        }
+        if (canceled || chosen.empty())
+        {
+            SetStatus("File dialog canceled.");
+            return;
+        }
+        // SDL returns UTF-8 paths, including on Windows.
+        const auto chosenPath = std::filesystem::path(
+            std::u8string(reinterpret_cast<const char8_t*>(chosen.data()),
+                          chosen.size()));
+        if (mode == FileDialogMode::Import)
+        {
+            std::filesystem::path imported;
+            std::string error;
+            if (!EditorMapIO::ImportMap(
+                chosenPath, m_bundledDir, m_userDir, imported, error))
+            {
+                SetStatus("IMPORT FAILED: " + error);
+                return;
+            }
+            RefreshFiles(imported); // Do not discard or load the current draft.
+            SetStatus("Imported " + imported.filename().string() +
+                "; click LOAD to edit it.");
+        }
+        else if (mode == FileDialogMode::Rename)
+        {
+            RenameSelected(chosenPath);
+        }
+    }
+
+    void EditorScene::RenameSelected(const std::filesystem::path& chosen)
+    {
+        std::error_code ec;
+        // A save dialog may allow navigation. Renaming is restricted to the
+        // existing user_maps directory, even if a different folder was chosen.
+        const bool rightFolder = std::filesystem::equivalent(
+            chosen.parent_path(), m_userDir, ec);
+        if (ec || !rightFolder)
+        {
+            SetStatus("RENAME: choose a filename inside user_maps only.");
+            return;
+        }
+        std::filesystem::path renamed;
+        std::string error;
+        if (!EditorMapIO::RenameUserMap(
+            m_dialogTarget, m_bundledDir, m_userDir,
+            chosen.filename().string(), renamed, error))
+        {
+            SetStatus("RENAME FAILED: " + error);
+            return;
+        }
+        if (m_editingPath == m_dialogTarget)
+        {
+            m_editingPath = renamed;
+        }
+        m_dialogTarget.clear();
+        RefreshFiles(renamed);
+        SetStatus("Renamed user map to " + renamed.filename().string() + ".");
+    }
+
+    void EditorScene::DeleteSelected()
+    {
+        if (m_availableMaps.empty())
+        {
+            SetStatus("DELETE: no map selected.");
+            return;
+        }
+        const auto entry = m_availableMaps[m_browseIndex];
+        if (entry.bundled)
+        {
+            SetStatus("DELETE: bundled maps cannot be deleted.");
+            return;
+        }
+        if (m_deleteConfirmation != entry.path)
+        {
+            m_deleteConfirmation = entry.path;
+            SetStatus("DELETE: click DELETE again to move " + entry.name +
+                " to .trash (loaded draft resets if same map).");
+            return;
+        }
+        m_deleteConfirmation.clear();
+        std::filesystem::path moved;
+        std::string error;
+        if (!EditorMapIO::TrashUserMap(entry.path, m_userDir, moved, error))
+        {
+            SetStatus("DELETE FAILED: " + error);
+            return;
+        }
+        const bool deletingCurrent = entry.path == m_editingPath;
+        if (deletingCurrent) ClearDraft();
+        RefreshFiles();
+        SetStatus("Moved " + entry.name + " into user_maps/.trash.");
     }
 
     void EditorScene::RenderTerrain(
@@ -1039,7 +1261,7 @@ namespace DreamBox
         }
         if (m_browseLabel)
         {
-            m_browseLabel->RenderCentered(renderer, 826.0f, 663.0f);
+            m_browseLabel->RenderCentered(renderer, 1102.0f, 663.0f);
         }
         if (m_statusLabel)
         {

@@ -35,5 +35,27 @@ namespace DreamBox
         static std::filesystem::path NextAvailableName(
             const std::filesystem::path& bundledDirectory,
             const std::filesystem::path& userDirectory);
+
+        // Import a validated external .txt map, never replacing an existing map.
+        static bool ImportMap(const std::filesystem::path& source,
+                              const std::filesystem::path& bundledDirectory,
+                              const std::filesystem::path& userDirectory,
+                              std::filesystem::path& imported,
+                              std::string& error);
+
+        // Rename only direct, ordinary .txt files in user_maps. The new name
+        // may omit .txt, but cannot contain folders, reserved names or spaces.
+        static bool RenameUserMap(const std::filesystem::path& selected,
+                                  const std::filesystem::path& bundledDirectory,
+                                  const std::filesystem::path& userDirectory,
+                                  const std::string& newName,
+                                  std::filesystem::path& renamed,
+                                  std::string& error);
+
+        // Soft-delete user maps by moving them to user_maps/.trash/.
+        static bool TrashUserMap(const std::filesystem::path& selected,
+                                 const std::filesystem::path& userDirectory,
+                                 std::filesystem::path& trashed,
+                                 std::string& error);
     };
 }

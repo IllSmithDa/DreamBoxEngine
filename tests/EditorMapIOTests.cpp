@@ -86,6 +86,76 @@ int main()
     }
     CHECK(EditorMapIO::Read(user / "winmap.txt", loaded, error));
     CHECK(loaded == draft);
+    // Phase 11G: Import validation, duplicate filenames, rename protection,
+    // and recoverable deletion. All checks execute in Release builds too.
+    {
+        const fs::path outside = temp / "outside";
+        fs::create_directories(outside);
+        const fs::path source = outside / "custom-map.txt";
+        CHECK(EditorMapIO::Write(source, draft, false, error));
+        fs::path imported;
+        CHECK(EditorMapIO::ImportMap(source, bundled, user, imported, error));
+        CHECK(imported.filename() == "custom-map.txt");
+        CHECK(fs::exists(imported));
+        EditorMapIO::Grid check = EditorMapIO::Blank();
+        CHECK(EditorMapIO::Read(imported, check, error));
+        CHECK(check == draft);
+        fs::path copy2;
+        CHECK(EditorMapIO::ImportMap(source, bundled, user, copy2, error));
+        CHECK(copy2.filename() == "custom-map_2.txt");
+        CHECK(fs::exists(copy2));
+
+        // Do not import malformed files, or files missing a player spawn.
+        fs::path refused;
+        CHECK(!EditorMapIO::ImportMap(broken, bundled, user, refused, error));
+        EditorMapIO::Grid emptySpawn = EditorMapIO::Blank();
+        const fs::path noSpawnExternal = outside / "no_spawn.txt";
+        {
+            std::ofstream out(noSpawnExternal, std::ios::binary);
+            for (const auto& row : emptySpawn)
+            {
+                out.write(row.data(), EditorMapIO::Columns);
+                out << '\n';
+            }
+        }
+        CHECK(!EditorMapIO::ImportMap(
+            noSpawnExternal, bundled, user, refused, error));
+
+        fs::path renamed;
+        CHECK(!EditorMapIO::RenameUserMap(
+            bundled / "level_01.txt", bundled, user,
+            "new_name.txt", renamed, error));
+        CHECK(!EditorMapIO::RenameUserMap(
+            imported, bundled, user, "../escape.txt", renamed, error));
+        CHECK(!EditorMapIO::RenameUserMap(
+            imported, bundled, user, "CON.txt", renamed, error));
+        CHECK(!EditorMapIO::RenameUserMap(
+            imported, bundled, user, "level_01.txt", renamed, error));
+        CHECK(!EditorMapIO::RenameUserMap(
+            imported, bundled, user, copy2.filename().string(), renamed, error));
+        CHECK(EditorMapIO::RenameUserMap(
+            imported, bundled, user, "renamed_map", renamed, error));
+        CHECK(renamed.filename() == "renamed_map.txt");
+        CHECK(!fs::exists(imported));
+        CHECK(fs::exists(renamed));
+        CHECK(EditorMapIO::Read(renamed, check, error));
+        CHECK(check == draft);
+        fs::path trashed;
+        CHECK(!EditorMapIO::TrashUserMap(
+            bundled / "level_01.txt", user, trashed, error));
+        CHECK(EditorMapIO::TrashUserMap(renamed, user, trashed, error));
+        CHECK(fs::exists(trashed));
+        CHECK(trashed.parent_path().filename() == ".trash");
+        CHECK(!fs::exists(renamed));
+        CHECK(EditorMapIO::Read(trashed, check, error));
+        CHECK(check == draft);
+        auto afterDelete = EditorMapIO::List(bundled, user);
+        for (const auto& entry : afterDelete)
+        {
+            CHECK(entry.path != trashed);
+        }
+    }
+
     fs::remove_all(temp, ec);
     std::cout << "EditorMapIOTests passed\n";
     return 0;
