@@ -34,6 +34,43 @@ namespace DreamBox
             {"ERASE", 'X', {113, 125, 142, 255}}
         }};
 
+        // Texture layout mirrors Tilemap and the existing game renderers.
+        constexpr float TerrainFrameSize = 16.0f;
+        constexpr float ObjectFrameSize = 32.0f;
+
+        // Load a sprite sheet only when its dimensions match the source
+        // rectangles the editor will sample. Otherwise use visible fallbacks.
+        std::unique_ptr<Texture> LoadPreviewTexture(
+            SDL_Renderer* renderer,
+            const std::string& filename,
+            float expectedWidth,
+            float expectedHeight,
+            const char* label)
+        {
+            auto texture = std::make_unique<Texture>(renderer, filename);
+            if (!texture->IsLoaded())
+            {
+                SDL_Log("EditorScene: %s preview missing: %s",
+                    label, filename.c_str());
+                return nullptr;
+            }
+
+            if (texture->GetWidth() != expectedWidth ||
+                texture->GetHeight() != expectedHeight)
+            {
+                SDL_Log("EditorScene: %s preview dimensions mismatch "
+                    "(expected %.0fx%.0f, got %.0fx%.0f): %s",
+                    label, expectedWidth, expectedHeight,
+                    texture->GetWidth(), texture->GetHeight(),
+                    filename.c_str());
+                return nullptr;
+            }
+
+            SDL_Log("EditorScene: %s preview loaded (%.0fx%.0f)",
+                label, expectedWidth, expectedHeight);
+            return texture;
+        }
+
         constexpr float PaletteLeft = 995.0f;
         constexpr float PaletteTop = 218.0f;
         constexpr float PaletteWidth = 100.0f;
@@ -74,6 +111,20 @@ namespace DreamBox
 
         m_bundledDir = std::filesystem::path(basePath) / "assets" / "maps";
         m_userDir = std::filesystem::path(basePath) / "user_maps";
+
+        const std::string assetsBase = std::string(basePath) + "assets/";
+        m_terrainTexture = LoadPreviewTexture(
+            renderer, assetsBase + "tiles/dreambox_terrain_tiles.png",
+            32.0f, 16.0f, "terrain");
+        m_chestTexture = LoadPreviewTexture(
+            renderer, assetsBase + "sprites/items/gold_chest.png",
+            64.0f, 32.0f, "chest");
+        m_doorTexture = LoadPreviewTexture(
+            renderer, assetsBase + "sprites/items/wooden_door.png",
+            64.0f, 32.0f, "door");
+        m_goldTexture = LoadPreviewTexture(
+            renderer, assetsBase + "sprites/items/gold_pile_sparkle.png",
+            128.0f, 32.0f, "gold");
 
         const std::string regularFont = std::string(basePath) +
             "assets/fonts/Montserrat/Montserrat-Regular.ttf";
@@ -552,57 +603,117 @@ namespace DreamBox
         }
     }
 
+    void EditorScene::RenderTerrain(
+        SDL_Renderer* renderer,
+        const SDL_FRect& destination,
+        bool wall,
+        int row,
+        int column
+    ) const
+    {
+        if (m_terrainTexture && m_terrainTexture->IsLoaded())
+        {
+            // Match Tilemap::Render: frame 0 = floor, frame 1 = wall.
+            const SDL_FRect source{
+                wall ? TerrainFrameSize : 0.0f,
+                0.0f, TerrainFrameSize, TerrainFrameSize
+            };
+            m_terrainTexture->Render(renderer, source, destination);
+            return;
+        }
+
+        // Retain readable map cells if the terrain PNG is absent/invalid.
+        if (wall)
+        {
+            Fill(renderer, destination, 104, 124, 145);
+            Outline(renderer, destination, 63, 77, 94);
+        }
+        else if ((row + column) % 2 == 0)
+        {
+            Fill(renderer, destination, 50, 67, 81);
+        }
+        else
+        {
+            Fill(renderer, destination, 54, 73, 88);
+        }
+    }
+
     void EditorScene::RenderMarker(
         SDL_Renderer* renderer,
         char marker,
         const SDL_FRect& cell
     ) const
     {
-        // Simple, legible previews for this milestone. The next stage will
-        // reuse the game's actual Texture/ChestRenderer/DoorRenderer sprites.
+        // Terrain (floor or wall) is drawn first by RenderTerrain().
+        // The following markers appear on top of floor. The editor uses
+        // static frame 0, not any of the runtime animation/interaction logic.
         const float x = cell.x;
         const float y = cell.y;
+        const float scale = cell.w / CellSize; // also works in palette swatches
+        const auto box = [=](float dx, float dy, float w, float h)
+        {
+            return SDL_FRect{
+                x + dx * scale, y + dy * scale,
+                w * scale, h * scale
+            };
+        };
+        const SDL_FRect firstFrame{
+            0.0f, 0.0f, ObjectFrameSize, ObjectFrameSize
+        };
+
         switch (marker)
         {
-        case '#':
-            Fill(renderer, cell, 104, 124, 145);
-            Fill(renderer, SDL_FRect{x + 2, y + 2, 24, 5}, 158, 173, 187);
-            Outline(renderer, SDL_FRect{x + 2, y + 2, 24, 24}, 63, 77, 94);
-            break;
-
-        case 'P':
-            Fill(renderer, SDL_FRect{x + 8, y + 5, 12, 12}, 240, 182, 141);
-            Fill(renderer, SDL_FRect{x + 10, y + 17, 8, 7}, 53, 58, 88);
-            Outline(renderer, SDL_FRect{x + 8, y + 5, 12, 19}, 32, 33, 43);
-            break;
-
         case 'C':
-            Fill(renderer, SDL_FRect{x + 4, y + 8, 20, 15}, 159, 92, 42);
-            Fill(renderer, SDL_FRect{x + 4, y + 8, 20, 5}, 105, 56, 28);
-            Fill(renderer, SDL_FRect{x + 13, y + 12, 4, 6}, 242, 193, 62);
-            Outline(renderer, SDL_FRect{x + 4, y + 8, 20, 15}, 51, 31, 23);
+            if (m_chestTexture && m_chestTexture->IsLoaded())
+            {
+                m_chestTexture->Render(renderer, firstFrame, cell);
+                return;
+            }
+            Fill(renderer, box(4, 8, 20, 15), 159, 92, 42);
+            Fill(renderer, box(4, 8, 20, 5), 105, 56, 28);
+            Fill(renderer, box(13, 12, 4, 6), 242, 193, 62);
+            Outline(renderer, box(4, 8, 20, 15), 51, 31, 23);
             break;
 
         case 'D':
-            Fill(renderer, SDL_FRect{x + 5, y + 3, 18, 23}, 116, 132, 155);
-            Fill(renderer, SDL_FRect{x + 8, y + 6, 12, 18}, 110, 65, 37);
-            Fill(renderer, SDL_FRect{x + 17, y + 15, 2, 2}, 255, 201, 75);
-            Outline(renderer, SDL_FRect{x + 5, y + 3, 18, 23}, 41, 49, 67);
+            if (m_doorTexture && m_doorTexture->IsLoaded())
+            {
+                m_doorTexture->Render(renderer, firstFrame, cell);
+                return;
+            }
+            Fill(renderer, box(5, 3, 18, 23), 116, 132, 155);
+            Fill(renderer, box(8, 6, 12, 18), 110, 65, 37);
+            Fill(renderer, box(17, 15, 2, 2), 255, 201, 75);
+            Outline(renderer, box(5, 3, 18, 23), 41, 49, 67);
             break;
 
         case 'G':
-            Fill(renderer, SDL_FRect{x + 6, y + 15, 10, 7}, 244, 175, 18);
-            Fill(renderer, SDL_FRect{x + 12, y + 11, 10, 10}, 255, 208, 41);
-            Fill(renderer, SDL_FRect{x + 9, y + 17, 4, 2}, 255, 235, 126);
+            if (m_goldTexture && m_goldTexture->IsLoaded())
+            {
+                m_goldTexture->Render(renderer, firstFrame, cell);
+                return;
+            }
+            Fill(renderer, box(6, 15, 10, 7), 244, 175, 18);
+            Fill(renderer, box(12, 11, 10, 10), 255, 208, 41);
+            Fill(renderer, box(9, 17, 4, 2), 255, 235, 126);
+            break;
+
+        case 'P':
+            // Keep spawn location unmistakable. It is an editor marker,
+            // not an instantiated player that can move or collide.
+            Fill(renderer, box(8, 5, 12, 12), 240, 182, 141);
+            Fill(renderer, box(10, 17, 8, 7), 53, 58, 88);
+            Outline(renderer, box(8, 5, 12, 19), 32, 33, 43);
             break;
 
         case 'E':
-            Outline(renderer, SDL_FRect{x + 5, y + 5, 18, 18}, 61, 207, 190);
-            Outline(renderer, SDL_FRect{x + 8, y + 8, 12, 12}, 61, 207, 190);
+            // An exit is currently a gameplay marker, not a PNG asset.
+            Outline(renderer, box(5, 5, 18, 18), 61, 207, 190);
+            Outline(renderer, box(8, 8, 12, 12), 61, 207, 190);
             break;
 
         default:
-            // '.' is the plain checkerboard floor.
+            // '.' and '#' are handled in RenderTerrain().
             break;
         }
     }
@@ -628,7 +739,7 @@ namespace DreamBox
             m_workingLabel->RenderCentered(renderer, 640.0f, 108.0f);
         }
 
-        // Draw map cells and their in-memory character markers.
+        // Draw textured terrain, then static previews on top of each cell.
         for (int row = 0; row < Rows; ++row)
         {
             for (int col = 0; col < Columns; ++col)
@@ -640,15 +751,9 @@ namespace DreamBox
                     CellSize
                 };
 
-                if ((row + col) % 2 == 0)
-                {
-                    Fill(renderer, cell, 50, 67, 81);
-                }
-                else
-                {
-                    Fill(renderer, cell, 54, 73, 88);
-                }
-                RenderMarker(renderer, m_map[row][col], cell);
+                const char marker = m_map[row][col];
+                RenderTerrain(renderer, cell, marker == '#', row, col);
+                RenderMarker(renderer, marker, cell);
             }
         }
 
@@ -716,20 +821,26 @@ namespace DreamBox
             const SDL_FRect swatch{
                 button.x + 37.0f, button.y + 7.0f, 26.0f, 26.0f
             };
-            Fill(renderer, swatch,
-                Palette[i].color.r,
-                Palette[i].color.g,
-                Palette[i].color.b);
-            Outline(renderer, swatch, 25, 33, 43);
-
-            if (i == 7)  // Eraser symbol.
+            if (i == 7)  // Eraser keeps its dedicated tool symbol.
             {
+                Fill(renderer, swatch,
+                    Palette[i].color.r,
+                    Palette[i].color.g,
+                    Palette[i].color.b);
                 SDL_SetRenderDrawColor(renderer, 35, 43, 55, 255);
                 SDL_RenderLine(renderer, swatch.x + 6, swatch.y + 6,
                     swatch.x + 20, swatch.y + 20);
                 SDL_RenderLine(renderer, swatch.x + 20, swatch.y + 6,
                     swatch.x + 6, swatch.y + 20);
             }
+            else
+            {
+                // Palette uses the same preview code as the map canvas.
+                RenderTerrain(renderer, swatch,
+                    Palette[i].marker == '#', 0, 0);
+                RenderMarker(renderer, Palette[i].marker, swatch);
+            }
+            Outline(renderer, swatch, 25, 33, 43);
 
             if (m_paletteLabels[i])
             {

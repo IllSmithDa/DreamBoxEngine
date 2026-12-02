@@ -4,6 +4,7 @@
 #include "DreamBox/Button.h"
 #include "DreamBox/Text.h"
 #include "DreamBox/EditorMapIO.h"
+#include "DreamBox/Texture.h"
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
@@ -17,7 +18,7 @@
 
 namespace DreamBox
 {
-    // Phase 11C: editable maps with load/save and safe user-map storage.
+    // Phase 11D: editable maps, safe file storage, and sprite previews.
     class EditorScene final : public Scene
     {
     public:
@@ -67,6 +68,13 @@ namespace DreamBox
         void ClearDraft();
         void Browse(int direction);
         std::string ShortName(const std::string& name, std::size_t max) const;
+        void RenderTerrain(
+            SDL_Renderer* renderer,
+            const SDL_FRect& destination,
+            bool wall,
+            int row,
+            int column
+        ) const;
         void RenderMarker(
             SDL_Renderer* renderer,
             char marker,
@@ -74,6 +82,11 @@ namespace DreamBox
         ) const;
 
         Map m_map{};
+        // Visual previews only; never creates/interacts with gameplay objects.
+        std::unique_ptr<Texture> m_terrainTexture; // 32x16: floor, wall
+        std::unique_ptr<Texture> m_chestTexture;   // 64x32: closed, open
+        std::unique_ptr<Texture> m_doorTexture;    // 64x32: closed, open
+        std::unique_ptr<Texture> m_goldTexture;    // 128x32: four frames
         SDL_Renderer* m_renderer = nullptr;
         std::string m_regularFontPath;
         std::filesystem::path m_bundledDir;
