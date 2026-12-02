@@ -8,6 +8,9 @@
 #include <SDL3/SDL_dialog.h>
 
 #include <array>
+#include <algorithm>
+#include <cctype>
+#include <SDL3/SDL_timer.h>
 #include <filesystem>
 #include <string>
 #include <utility>
@@ -82,6 +85,25 @@ namespace DreamBox
         constexpr float PaletteHeight = 73.0f;
         constexpr float PaletteStepX = 111.0f;
         constexpr float PaletteStepY = 82.0f;
+
+        constexpr SDL_FRect ManagerWindow{218.0f, 60.0f, 844.0f, 603.0f};
+        constexpr float ManagerRowX = 250.0f;
+        constexpr float ManagerRowY = 245.0f;
+        constexpr float ManagerRowW = 780.0f;
+        constexpr float ManagerRowStep = 40.0f;
+
+        bool InRect(float x, float y, const SDL_FRect& rect)
+        {
+            const SDL_FPoint pt{x, y};
+            return SDL_PointInRectFloat(&pt, &rect);
+        }
+
+        std::string Lowercase(std::string s)
+        {
+            std::transform(s.begin(), s.end(), s.begin(),
+                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            return s;
+        }
 
         void Fill(SDL_Renderer* renderer, const SDL_FRect& bounds,
                   Uint8 red, Uint8 green, Uint8 blue)
@@ -175,25 +197,46 @@ namespace DreamBox
             SDL_FRect{1038.0f, 72.0f, 182.0f, 42.0f},
             regularFont, 17.0f, "PLAY TEST");
 
-        // File controls sit beneath the editor grid, not inside the palette.
+        // Clean editor toolbar: file browsing now lives in Map Manager.
         struct FileButtonDef { const char* title; SDL_FRect bounds; };
         const std::array<FileButtonDef, FileActionCount> fileButtons{{
-            {"NEW",     {60.0f, 647.0f, 91.0f, 36.0f}},
-            {"<",       {157.0f, 647.0f, 49.0f, 36.0f}},
-            {">",       {212.0f, 647.0f, 49.0f, 36.0f}},
-            {"LOAD",    {267.0f, 647.0f, 91.0f, 36.0f}},
-            {"SAVE",    {364.0f, 647.0f, 91.0f, 36.0f}},
-            {"SAVE AS", {461.0f, 647.0f, 109.0f, 36.0f}},
-            {"REFRESH", {576.0f, 647.0f, 108.0f, 36.0f}},
-            {"IMPORT",  {690.0f, 647.0f, 85.0f, 36.0f}},
-            {"RENAME",  {781.0f, 647.0f, 88.0f, 36.0f}},
-            {"DELETE",  {875.0f, 647.0f, 85.0f, 36.0f}}
+            {"MAPS",    {60.0f, 647.0f, 132.0f, 36.0f}},
+            {"SAVE",    {204.0f, 647.0f, 115.0f, 36.0f}},
+            {"SAVE AS", {331.0f, 647.0f, 132.0f, 36.0f}}
         }};
         for (int i = 0; i < FileActionCount; ++i)
         {
             m_fileButtons[i] = std::make_unique<Button>(
                 renderer, fileButtons[i].bounds, regularFont,
                 14.0f, fileButtons[i].title);
+        }
+        m_managerTitle = std::make_unique<Text>(
+            renderer, boldFont, 27.0f, "MAP MANAGER");
+        m_managerEmptyLabel = std::make_unique<Text>(
+            renderer, regularFont, 18.0f,
+            "No maps match this view or search.");
+        struct ManagerButtonDef { const char* label; SDL_FRect bounds; };
+        const std::array<ManagerButtonDef, ManagerControlCount> managerDefs{{
+            {"ALL",      {250.0f, 194.0f, 115.0f, 34.0f}},
+            {"BUILT-IN", {373.0f, 194.0f, 115.0f, 34.0f}},
+            {"MY MAPS",  {496.0f, 194.0f, 115.0f, 34.0f}},
+            {"TRASH",    {619.0f, 194.0f, 115.0f, 34.0f}},
+            {"REFRESH",  {868.0f, 194.0f, 162.0f, 34.0f}},
+            {"PREV",     {250.0f, 532.0f, 85.0f, 32.0f}},
+            {"NEXT",     {342.0f, 532.0f, 85.0f, 32.0f}},
+            {"NEW",      {250.0f, 578.0f, 92.0f, 42.0f}},
+            {"IMPORT",   {349.0f, 578.0f, 94.0f, 42.0f}},
+            {"OPEN",     {450.0f, 578.0f, 92.0f, 42.0f}},
+            {"RENAME",   {549.0f, 578.0f, 98.0f, 42.0f}},
+            {"DELETE",   {654.0f, 578.0f, 98.0f, 42.0f}},
+            {"RESTORE",  {759.0f, 578.0f, 119.0f, 42.0f}},
+            {"CLOSE",    {885.0f, 578.0f, 145.0f, 42.0f}}
+        }};
+        for (int i = 0; i < ManagerControlCount; ++i)
+        {
+            m_managerButtons[i] = std::make_unique<Button>(
+                renderer, managerDefs[i].bounds, regularFont, 14.0f,
+                managerDefs[i].label);
         }
         RefreshFiles();
         SetStatus("New map: place a spawn (P) before saving.");
@@ -381,10 +424,52 @@ namespace DreamBox
             CheckDialogResult();
             return SceneRequest::None;
         }
+        if (m_managerOpen)
+        {
+            // The modal owns all editor input: no painting, F5, or undo
+            // shortcuts reach the canvas while file management is open.
+            if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE))
+            {
+                if (m_managerConfirm != ManagerConfirm::None)
+                {
+                    m_managerConfirm = ManagerConfirm::None;
+                }
+                else
+                {
+                    CloseMapManager();
+                }
+                return SceneRequest::None;
+            }
+            if (m_managerConfirm == ManagerConfirm::None)
+            {
+                ManagerHandleSearch(input);
+                if (input.IsKeyPressed(SDL_SCANCODE_UP)) ManagerMoveSelection(-1);
+                if (input.IsKeyPressed(SDL_SCANCODE_DOWN)) ManagerMoveSelection(1);
+                if (input.IsKeyPressed(SDL_SCANCODE_PAGEUP)) ManagerPage(-1);
+                if (input.IsKeyPressed(SDL_SCANCODE_PAGEDOWN)) ManagerPage(1);
+                if (input.IsKeyPressed(SDL_SCANCODE_RETURN) ||
+                    input.IsKeyPressed(SDL_SCANCODE_KP_ENTER))
+                    ManagerOpenSelected();
+            }
+            if (input.WasLeftMousePressed())
+                ManagerHandleClick(input.GetClickX(), input.GetClickY());
+            return SceneRequest::None;
+        }
         // Keyboard shortcuts are recognized before pointer painting.
         // Ctrl+Shift+Z is an alternative to Ctrl+Y for Redo.
         const SDL_Keymod mods = SDL_GetModState();
         const bool controlHeld = (mods & SDL_KMOD_CTRL) != 0;
+        if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_O))
+        {
+            OpenMapManager();
+            return SceneRequest::None;
+        }
+        if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_S))
+        {
+            EndPaintStroke();
+            SaveMap(false);
+            return SceneRequest::None;
+        }
         if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_Z))
         {
             if ((mods & SDL_KMOD_SHIFT) != 0) RedoEdit();
@@ -483,14 +568,6 @@ namespace DreamBox
         {
             const float clickX = input.GetClickX();
             const float clickY = input.GetClickY();
-            // Delete confirmation requires consecutive clicks on DELETE.
-            const int deleteIndex = static_cast<int>(FileAction::Delete);
-            if (!m_fileButtons[deleteIndex] ||
-                !m_fileButtons[deleteIndex]->Contains(clickX, clickY))
-            {
-                m_deleteConfirmation.clear();
-            }
-
             if (m_undoButton && m_undoButton->Contains(clickX, clickY))
             {
                 UndoEdit();
@@ -649,6 +726,7 @@ namespace DreamBox
         m_pendingDiscard = DiscardAction::None;
         m_deleteConfirmation.clear();
         UpdateFileLabels();
+        if (m_managerOpen) RefreshManagerList();
     }
 
     void EditorScene::Browse(int direction)
@@ -733,68 +811,43 @@ namespace DreamBox
         return true;
     }
 
+    bool EditorScene::LoadSelectedMap()
+    {
+        if (m_availableMaps.empty())
+        {
+            SetStatus("No maps available to load.");
+            return false;
+        }
+        const auto entry = m_availableMaps[m_browseIndex];
+        Map loaded = EditorMapIO::Blank();
+        std::string error;
+        if (!EditorMapIO::Read(entry.path, loaded, error))
+        {
+            SetStatus("LOAD FAILED: " + error);
+            return false;
+        }
+        m_map = loaded;
+        m_history.Reset(m_map);
+        m_editingPath = entry.path;
+        m_editingBundled = entry.bundled;
+        m_dirty = false;
+        m_selectedCell.reset();
+        m_pendingDiscard = DiscardAction::None;
+        UpdateFileLabels();
+        SetStatus("Loaded " + entry.name +
+            (entry.bundled ? " (bundled, save makes a copy)." : " (user map)."));
+        return true;
+    }
+
     void EditorScene::DoFileAction(FileAction action)
     {
         EndPaintStroke();
         switch (action)
         {
-        case FileAction::New:
-            if (AllowDiscard(DiscardAction::New)) ClearDraft();
-            break;
-        case FileAction::Previous:
-            Browse(-1);
-            break;
-        case FileAction::Next:
-            Browse(1);
-            break;
-        case FileAction::Load:
-            if (m_availableMaps.empty())
-            {
-                SetStatus("No maps available to load.");
-                break;
-            }
-            if (!AllowDiscard(DiscardAction::Load)) break;
-            {
-                const auto entry = m_availableMaps[m_browseIndex];
-                Map loaded = EditorMapIO::Blank();
-                std::string error;
-                if (!EditorMapIO::Read(entry.path, loaded, error))
-                {
-                    SetStatus("LOAD FAILED: " + error);
-                    break;
-                }
-                m_map = loaded;
-                m_history.Reset(m_map);
-                m_editingPath = entry.path;
-                m_editingBundled = entry.bundled;
-                m_dirty = false;
-                m_selectedCell.reset();
-                UpdateFileLabels();
-                SetStatus("Loaded " + entry.name +
-                    (entry.bundled ? " (bundled, save makes a copy)." : " (user map)."));
-            }
-            break;
-        case FileAction::Save:
-            SaveMap(false);
-            break;
-        case FileAction::SaveAs:
-            SaveMap(true);
-            break;
-        case FileAction::Refresh:
-            RefreshFiles();
-            SetStatus("Map file list refreshed.");
-            break;
-        case FileAction::Import:
-            OpenImportDialog();
-            break;
-        case FileAction::Rename:
-            OpenRenameDialog();
-            break;
-        case FileAction::Delete:
-            DeleteSelected();
-            break;
-        case FileAction::Count:
-            break;
+        case FileAction::Maps: OpenMapManager(); break;
+        case FileAction::Save: SaveMap(false); break;
+        case FileAction::SaveAs: SaveMap(true); break;
+        case FileAction::Count: break;
         }
     }
 
@@ -914,8 +967,16 @@ namespace DreamBox
                 return;
             }
             RefreshFiles(imported); // Do not discard or load the current draft.
+            if (m_managerOpen)
+            {
+                m_managerView = ManagerView::User;
+                m_managerSearch.clear();
+                m_managerPage = 0;
+                m_managerSelectedPath = imported;
+                RefreshManagerList();
+            }
             SetStatus("Imported " + imported.filename().string() +
-                "; click LOAD to edit it.");
+                "; select OPEN to edit it.");
         }
         else if (mode == FileDialogMode::Rename)
         {
@@ -950,6 +1011,14 @@ namespace DreamBox
         }
         m_dialogTarget.clear();
         RefreshFiles(renamed);
+        if (m_managerOpen)
+        {
+            m_managerView = ManagerView::User;
+            m_managerSearch.clear();
+            m_managerPage = 0;
+            m_managerSelectedPath = renamed;
+            RefreshManagerList();
+        }
         SetStatus("Renamed user map to " + renamed.filename().string() + ".");
     }
 
@@ -1267,5 +1336,497 @@ namespace DreamBox
         {
             m_statusLabel->RenderCentered(renderer, 640.0f, 704.0f);
         }
+        if (m_managerOpen)
+        {
+            RenderMapManager(renderer);
+        }
     }
+
+    void EditorScene::OpenMapManager()
+    {
+        EndPaintStroke();
+        m_leftPainting = false;
+        m_rightErasing = false;
+        m_managerOpen = true;
+        m_managerConfirm = ManagerConfirm::None;
+        m_managerSearch.clear();
+        m_managerView = ManagerView::All;
+        if (!m_editingPath.empty())
+            m_managerSelectedPath = m_editingPath;
+        else if (!m_availableMaps.empty())
+            m_managerSelectedPath = m_availableMaps[m_browseIndex].path;
+        RefreshFiles();
+        SetStatus("Map Manager: select a map and press OPEN (double-click also works).");
+    }
+
+    void EditorScene::CloseMapManager()
+    {
+        m_managerOpen = false;
+        m_managerConfirm = ManagerConfirm::None;
+        m_managerLastClickedPath.clear();
+    }
+
+    std::optional<EditorMapIO::FileEntry> EditorScene::ManagerSelectedEntry() const
+    {
+        for (const auto& entry : m_managerEntries)
+        {
+            if (entry.path == m_managerSelectedPath) return entry;
+        }
+        return std::nullopt;
+    }
+
+    void EditorScene::ManagerSyncBrowseSelection()
+    {
+        const auto entry = ManagerSelectedEntry();
+        if (!entry || m_managerView == ManagerView::Trash) return;
+        for (std::size_t i = 0; i < m_availableMaps.size(); ++i)
+        {
+            if (m_availableMaps[i].path == entry->path)
+            {
+                m_browseIndex = i;
+                UpdateFileLabels();
+                break;
+            }
+        }
+    }
+
+    void EditorScene::RefreshManagerList()
+    {
+        m_trashedMaps = EditorMapIO::ListTrashed(m_userDir);
+        m_managerEntries.clear();
+        const std::string needle = Lowercase(m_managerSearch);
+        const auto addMatching = [&](const EditorMapIO::FileEntry& entry)
+        {
+            if (Lowercase(entry.name).find(needle) != std::string::npos)
+                m_managerEntries.push_back(entry);
+        };
+        if (m_managerView == ManagerView::Trash)
+        {
+            for (const auto& entry : m_trashedMaps) addMatching(entry);
+        }
+        else
+        {
+            for (const auto& entry : m_availableMaps)
+            {
+                if (m_managerView == ManagerView::Bundled && !entry.bundled) continue;
+                if (m_managerView == ManagerView::User && entry.bundled) continue;
+                addMatching(entry);
+            }
+        }
+        const auto selected = ManagerSelectedEntry();
+        if (!selected && !m_managerEntries.empty())
+            m_managerSelectedPath = m_managerEntries.front().path;
+        if (m_managerEntries.empty()) m_managerSelectedPath.clear();
+        // Keep the chosen file visible when filtering, sorting or refreshing.
+        if (const auto chosen = ManagerSelectedEntry())
+        {
+            const auto iter = std::find_if(m_managerEntries.begin(),
+                m_managerEntries.end(), [&](const auto& item)
+                { return item.path == chosen->path; });
+            const auto index = static_cast<std::size_t>(
+                std::distance(m_managerEntries.begin(), iter));
+            if (index / ManagerPageSize != m_managerPage)
+                m_managerPage = index / ManagerPageSize;
+        }
+        if (m_managerEntries.empty()) m_managerPage = 0;
+        else m_managerPage = std::min(m_managerPage,
+            (m_managerEntries.size() - 1) / ManagerPageSize);
+        UpdateManagerRows();
+        ManagerSyncBrowseSelection();
+    }
+
+    void EditorScene::UpdateManagerRows()
+    {
+        if (!m_renderer || m_regularFontPath.empty()) return;
+        const std::size_t start = m_managerPage * ManagerPageSize;
+        for (std::size_t i = 0; i < ManagerPageSize; ++i)
+        {
+            m_managerRowLabels[i].reset();
+            if (start + i >= m_managerEntries.size()) continue;
+            const auto& entry = m_managerEntries[start + i];
+            const char* group = m_managerView == ManagerView::Trash
+                ? "TRASH" : (entry.bundled ? "BUILT-IN / READ ONLY" : "MY MAP");
+            m_managerRowLabels[i] = std::make_unique<Text>(
+                m_renderer, m_regularFontPath, 16.0f,
+                ShortName(entry.name, 44) + "     [" + group + "]");
+        }
+        const std::string filter = m_managerSearch.empty()
+            ? "TYPE TO SEARCH MAP NAMES  (A-Z, 0-9, -, _; BACKSPACE)"
+            : "SEARCH: " + ShortName(m_managerSearch, 65) + "  (BACKSPACE TO EDIT)";
+        m_managerSearchLabel = std::make_unique<Text>(
+            m_renderer, m_regularFontPath, 15.0f, filter);
+        const std::size_t pages = m_managerEntries.empty()
+            ? 1 : (m_managerEntries.size() + ManagerPageSize - 1) / ManagerPageSize;
+        m_managerCountLabel = std::make_unique<Text>(
+            m_renderer, m_regularFontPath, 13.0f,
+            std::to_string(m_managerEntries.size()) + " MAPS   PAGE " +
+            std::to_string(m_managerPage + 1) + "/" + std::to_string(pages));
+    }
+
+    void EditorScene::ManagerChangeView(ManagerView view)
+    {
+        m_managerView = view;
+        m_managerPage = 0;
+        m_managerSelectedPath.clear();
+        m_managerConfirm = ManagerConfirm::None;
+        RefreshManagerList();
+    }
+
+    void EditorScene::ManagerChoose(const std::filesystem::path& path)
+    {
+        m_managerSelectedPath = path;
+        ManagerSyncBrowseSelection();
+    }
+
+    void EditorScene::ManagerMoveSelection(int delta)
+    {
+        if (m_managerEntries.empty()) return;
+        std::size_t index = 0;
+        for (std::size_t i = 0; i < m_managerEntries.size(); ++i)
+            if (m_managerEntries[i].path == m_managerSelectedPath) { index = i; break; }
+        const auto next = std::clamp<int>(
+            static_cast<int>(index) + delta, 0,
+            static_cast<int>(m_managerEntries.size()) - 1);
+        ManagerChoose(m_managerEntries[static_cast<std::size_t>(next)].path);
+        if (static_cast<std::size_t>(next) / ManagerPageSize != m_managerPage)
+        {
+            m_managerPage = static_cast<std::size_t>(next) / ManagerPageSize;
+            UpdateManagerRows();
+        }
+    }
+
+    void EditorScene::ManagerPage(int delta)
+    {
+        if (m_managerEntries.empty()) return;
+        const auto maxPage = static_cast<int>(
+            (m_managerEntries.size() - 1) / ManagerPageSize);
+        const int nextPage = std::clamp(
+            static_cast<int>(m_managerPage) + delta, 0, maxPage);
+        m_managerPage = static_cast<std::size_t>(nextPage);
+        ManagerChoose(m_managerEntries[m_managerPage * ManagerPageSize].path);
+        UpdateManagerRows();
+    }
+
+    void EditorScene::ManagerOpenSelected()
+    {
+        const auto selected = ManagerSelectedEntry();
+        if (!selected)
+        {
+            SetStatus("MAPS: select a map first.");
+            return;
+        }
+        if (m_managerView == ManagerView::Trash)
+        {
+            SetStatus("That map is in Trash. Choose RESTORE first.");
+            return;
+        }
+        ManagerSyncBrowseSelection();
+        if (m_dirty)
+        {
+            m_managerConfirm = ManagerConfirm::DiscardLoad;
+            m_managerConfirmPath = selected->path;
+            UpdateManagerConfirmation();
+            SetStatus("Confirm discard: opening a new map will lose unsaved changes.");
+            return;
+        }
+        if (LoadSelectedMap()) CloseMapManager();
+    }
+
+    void EditorScene::ManagerNewMap()
+    {
+        if (m_dirty)
+        {
+            m_managerConfirm = ManagerConfirm::DiscardNew;
+            UpdateManagerConfirmation();
+            SetStatus("Confirm discard: new map will replace your unsaved draft.");
+        }
+        else
+        {
+            ClearDraft();
+            CloseMapManager();
+        }
+    }
+
+    void EditorScene::ManagerDeleteSelected()
+    {
+        const auto selected = ManagerSelectedEntry();
+        if (!selected) { SetStatus("DELETE: no map selected."); return; }
+        if (m_managerView == ManagerView::Trash)
+        {
+            SetStatus("Trash entries can be restored, not permanently deleted here.");
+            return;
+        }
+        if (selected->bundled)
+        {
+            SetStatus("DELETE: built-in maps are read-only.");
+            return;
+        }
+        m_managerConfirm = ManagerConfirm::Delete;
+        m_managerConfirmPath = selected->path;
+        UpdateManagerConfirmation();
+    }
+
+    void EditorScene::ManagerRestoreSelected()
+    {
+        const auto selected = ManagerSelectedEntry();
+        if (!selected || m_managerView != ManagerView::Trash)
+        {
+            SetStatus("RESTORE: open the TRASH tab and select a map.");
+            return;
+        }
+        std::filesystem::path restored;
+        std::string error;
+        if (!EditorMapIO::RestoreUserMap(
+            selected->path, m_bundledDir, m_userDir, restored, error))
+        {
+            SetStatus("RESTORE FAILED: " + error);
+            return;
+        }
+        RefreshFiles(restored);
+        m_managerSearch.clear();
+        ManagerChangeView(ManagerView::User);
+        ManagerChoose(restored);
+        RefreshManagerList();
+        SetStatus("Restored " + restored.filename().string() + " into user_maps.");
+    }
+
+    void EditorScene::ManagerConfirmAction()
+    {
+        const auto pending = m_managerConfirm;
+        const auto target = m_managerConfirmPath;
+        m_managerConfirm = ManagerConfirm::None;
+        m_managerConfirmPath.clear();
+        if (pending == ManagerConfirm::DiscardNew)
+        {
+            ClearDraft();
+            CloseMapManager();
+        }
+        else if (pending == ManagerConfirm::DiscardLoad)
+        {
+            ManagerChoose(target);
+            ManagerSyncBrowseSelection();
+            if (LoadSelectedMap()) CloseMapManager();
+        }
+        else if (pending == ManagerConfirm::Delete)
+        {
+            ManagerChoose(target);
+            ManagerSyncBrowseSelection();
+            m_deleteConfirmation = target; // Skip former two-click confirmation.
+            DeleteSelected();
+            RefreshManagerList();
+        }
+    }
+
+    void EditorScene::ManagerHandleSearch(const Input& input)
+    {
+        if ((SDL_GetModState() & SDL_KMOD_CTRL) != 0) return;
+        bool changed = false;
+        if (input.IsKeyPressed(SDL_SCANCODE_BACKSPACE) && !m_managerSearch.empty())
+        {
+            m_managerSearch.pop_back();
+            changed = true;
+        }
+        if (input.IsKeyPressed(SDL_SCANCODE_DELETE) && !m_managerSearch.empty())
+        {
+            m_managerSearch.clear();
+            changed = true;
+        }
+        const bool shift = (SDL_GetModState() & SDL_KMOD_SHIFT) != 0;
+        constexpr std::array<SDL_Scancode, 26> letters{{
+            SDL_SCANCODE_A, SDL_SCANCODE_B, SDL_SCANCODE_C, SDL_SCANCODE_D,
+            SDL_SCANCODE_E, SDL_SCANCODE_F, SDL_SCANCODE_G, SDL_SCANCODE_H,
+            SDL_SCANCODE_I, SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_L,
+            SDL_SCANCODE_M, SDL_SCANCODE_N, SDL_SCANCODE_O, SDL_SCANCODE_P,
+            SDL_SCANCODE_Q, SDL_SCANCODE_R, SDL_SCANCODE_S, SDL_SCANCODE_T,
+            SDL_SCANCODE_U, SDL_SCANCODE_V, SDL_SCANCODE_W, SDL_SCANCODE_X,
+            SDL_SCANCODE_Y, SDL_SCANCODE_Z
+        }};
+        if (m_managerSearch.size() < 48)
+        {
+            for (std::size_t i = 0; i < letters.size(); ++i)
+            {
+                if (input.IsKeyPressed(letters[i]))
+                {
+                    m_managerSearch.push_back(static_cast<char>('a' + i));
+                    changed = true;
+                }
+            }
+            constexpr std::array<SDL_Scancode, 10> digits{{
+                SDL_SCANCODE_0, SDL_SCANCODE_1, SDL_SCANCODE_2,
+                SDL_SCANCODE_3, SDL_SCANCODE_4, SDL_SCANCODE_5,
+                SDL_SCANCODE_6, SDL_SCANCODE_7, SDL_SCANCODE_8, SDL_SCANCODE_9
+            }};
+            for (std::size_t i = 0; i < digits.size(); ++i)
+            {
+                if (input.IsKeyPressed(digits[i]))
+                {
+                    m_managerSearch.push_back(static_cast<char>('0' + i));
+                    changed = true;
+                }
+            }
+            if (input.IsKeyPressed(SDL_SCANCODE_MINUS))
+            {
+                m_managerSearch.push_back(shift ? '_' : '-');
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            m_managerPage = 0;
+            m_managerSelectedPath.clear();
+            RefreshManagerList();
+        }
+    }
+
+    void EditorScene::ManagerHandleClick(float x, float y)
+    {
+        if (m_managerConfirm != ManagerConfirm::None)
+        {
+            if (InRect(x, y, SDL_FRect{575, 377, 190, 44}))
+                ManagerConfirmAction();
+            else if (InRect(x, y, SDL_FRect{785, 377, 160, 44}))
+                m_managerConfirm = ManagerConfirm::None;
+            return;
+        }
+        for (int i = 0; i < ManagerControlCount; ++i)
+        {
+            if (!m_managerButtons[i] ||
+                !m_managerButtons[i]->Contains(x, y)) continue;
+            switch (static_cast<ManagerControl>(i))
+            {
+            case ManagerControl::All: ManagerChangeView(ManagerView::All); break;
+            case ManagerControl::Bundled: ManagerChangeView(ManagerView::Bundled); break;
+            case ManagerControl::User: ManagerChangeView(ManagerView::User); break;
+            case ManagerControl::Trash: ManagerChangeView(ManagerView::Trash); break;
+            case ManagerControl::Refresh:
+                RefreshFiles(); SetStatus("Map Manager refreshed."); break;
+            case ManagerControl::PageUp: ManagerPage(-1); break;
+            case ManagerControl::PageDown: ManagerPage(1); break;
+            case ManagerControl::New: ManagerNewMap(); break;
+            case ManagerControl::Import: OpenImportDialog(); break;
+            case ManagerControl::Open: ManagerOpenSelected(); break;
+            case ManagerControl::Rename:
+                if (m_managerView == ManagerView::Trash)
+                    SetStatus("Restore the map before renaming it.");
+                else { ManagerSyncBrowseSelection(); OpenRenameDialog(); }
+                break;
+            case ManagerControl::Delete: ManagerDeleteSelected(); break;
+            case ManagerControl::Restore: ManagerRestoreSelected(); break;
+            case ManagerControl::Close: CloseMapManager(); break;
+            case ManagerControl::Count: break;
+            }
+            return;
+        }
+        for (std::size_t i = 0; i < ManagerPageSize; ++i)
+        {
+            const auto index = m_managerPage * ManagerPageSize + i;
+            if (index >= m_managerEntries.size()) break;
+            const SDL_FRect row{ManagerRowX,
+                ManagerRowY + static_cast<float>(i) * ManagerRowStep,
+                ManagerRowW, 37.0f};
+            if (!InRect(x, y, row)) continue;
+            const auto path = m_managerEntries[index].path;
+            const Uint64 now = SDL_GetTicks();
+            const bool doubleClick = path == m_managerLastClickedPath &&
+                now >= m_managerLastClickMs && now - m_managerLastClickMs < 425;
+            ManagerChoose(path);
+            m_managerLastClickedPath = path;
+            m_managerLastClickMs = now;
+            if (doubleClick) ManagerOpenSelected();
+            return;
+        }
+    }
+
+    void EditorScene::RenderMapManager(SDL_Renderer* renderer) const
+    {
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer, 5, 10, 17, 215);
+        const SDL_FRect backdrop{0.0f, 0.0f, 1280.0f, 720.0f};
+        SDL_RenderFillRect(renderer, &backdrop);
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+        Fill(renderer, ManagerWindow, 34, 44, 58);
+        Outline(renderer, ManagerWindow, 121, 142, 163);
+        if (m_managerTitle)
+            m_managerTitle->RenderCentered(renderer, 640, 102);
+        Fill(renderer, SDL_FRect{250, 138, 780, 41}, 25, 35, 46);
+        const SDL_FRect searchBox{250, 138, 780, 41};
+        Outline(renderer, searchBox, 77, 98, 120);
+        if (m_managerSearchLabel)
+            m_managerSearchLabel->RenderCentered(renderer, 640, 160);
+        for (int i = 0; i < ManagerControlCount; ++i)
+        {
+            if (!m_managerButtons[i]) continue;
+            const auto button = static_cast<ManagerControl>(i);
+            const bool active =
+                (button == ManagerControl::All && m_managerView == ManagerView::All) ||
+                (button == ManagerControl::Bundled && m_managerView == ManagerView::Bundled) ||
+                (button == ManagerControl::User && m_managerView == ManagerView::User) ||
+                (button == ManagerControl::Trash && m_managerView == ManagerView::Trash);
+            m_managerButtons[i]->Render(renderer, active, false);
+        }
+        for (std::size_t i = 0; i < ManagerPageSize; ++i)
+        {
+            const auto index = m_managerPage * ManagerPageSize + i;
+            if (index >= m_managerEntries.size()) break;
+            const auto& entry = m_managerEntries[index];
+            const SDL_FRect row{ManagerRowX,
+                ManagerRowY + static_cast<float>(i) * ManagerRowStep,
+                ManagerRowW, 37.0f};
+            const bool selected = entry.path == m_managerSelectedPath;
+            Fill(renderer, row, selected ? 54 : 43,
+                selected ? 76 : 56, selected ? 100 : 72);
+            Outline(renderer, row, selected ? 242 : 73,
+                selected ? 197 : 94, selected ? 105 : 113);
+            if (m_managerRowLabels[i])
+                m_managerRowLabels[i]->RenderCentered(renderer,
+                    row.x + row.w / 2.0f, row.y + row.h / 2.0f);
+        }
+        if (m_managerCountLabel)
+            m_managerCountLabel->RenderCentered(renderer, 829, 549);
+        if (m_managerEntries.empty() && m_managerEmptyLabel)
+            m_managerEmptyLabel->RenderCentered(renderer, 640, 373);
+        if (m_statusLabel)
+            m_statusLabel->RenderCentered(renderer, 640, 642);
+        if (m_managerConfirm != ManagerConfirm::None)
+        {
+            const SDL_FRect prompt{307, 271, 666, 180};
+            Fill(renderer, prompt, 48, 57, 72);
+            Outline(renderer, prompt, 255, 202, 96);
+            if (m_managerConfirmLabel)
+                m_managerConfirmLabel->RenderCentered(renderer, 640, 327);
+            const SDL_FRect yes{575, 377, 190, 44};
+            const SDL_FRect no{785, 377, 160, 44};
+            Fill(renderer, yes, 122, 67, 54); Outline(renderer, yes, 210, 137, 112);
+            Fill(renderer, no, 60, 78, 98); Outline(renderer, no, 93, 114, 139);
+            if (m_managerYesText)
+                m_managerYesText->RenderCentered(renderer, 670, 399);
+            if (m_managerNoText)
+                m_managerNoText->RenderCentered(renderer, 865, 399);
+        }
+    }
+
+    void EditorScene::UpdateManagerConfirmation()
+    {
+        if (!m_renderer || m_regularFontPath.empty()) return;
+        std::string message;
+        if (m_managerConfirm == ManagerConfirm::Delete)
+        {
+            message = "Move " + ShortName(m_managerConfirmPath.filename().string(), 40) +
+                " to Trash?";
+            if (m_managerConfirmPath == m_editingPath && m_dirty)
+                message += " (Unsaved draft will be lost)";
+        }
+        else if (m_managerConfirm == ManagerConfirm::DiscardNew)
+            message = "Discard unsaved edits and start a new map?";
+        else if (m_managerConfirm == ManagerConfirm::DiscardLoad)
+            message = "Discard unsaved edits and open the selected map?";
+        m_managerConfirmLabel = std::make_unique<Text>(
+            m_renderer, m_regularFontPath, 17.0f, message);
+        m_managerYesText = std::make_unique<Text>(
+            m_renderer, m_regularFontPath, 15.0f,
+            m_managerConfirm == ManagerConfirm::Delete ? "MOVE TO TRASH" : "DISCARD");
+        m_managerNoText = std::make_unique<Text>(
+            m_renderer, m_regularFontPath, 15.0f, "CANCEL");
+    }
+
 }

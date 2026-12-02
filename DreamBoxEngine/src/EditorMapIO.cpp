@@ -515,4 +515,73 @@ namespace DreamBox
         return true;
     }
 
+
+    std::vector<EditorMapIO::FileEntry> EditorMapIO::ListTrashed(
+        const fs::path& userDirectory)
+    {
+        std::vector<FileEntry> entries;
+        const fs::path trashDir = userDirectory / ".trash";
+        std::error_code ec;
+        if (fs::is_symlink(trashDir, ec) || ec) return entries;
+        AppendMaps(entries, trashDir, false);
+        std::sort(entries.begin(), entries.end(),
+            [](const auto& a, const auto& b) { return a.name < b.name; });
+        return entries;
+    }
+
+    bool EditorMapIO::RestoreUserMap(const fs::path& trashedFile,
+                                    const fs::path& bundledDirectory,
+                                    const fs::path& userDirectory,
+                                    fs::path& restored, std::string& error)
+    {
+        restored.clear();
+        if (!EnsureUserDirectory(userDirectory, error)) return false;
+        const fs::path trashDir = userDirectory / ".trash";
+        std::error_code ec;
+        if (fs::is_symlink(trashDir, ec) || ec)
+        {
+            error = "Unsafe trash directory";
+            return false;
+        }
+        const fs::path absoluteFile = fs::absolute(trashedFile, ec).lexically_normal();
+        if (ec) { error = "Invalid trash file"; return false; }
+        const fs::path absoluteTrash = fs::absolute(trashDir, ec).lexically_normal();
+        if (ec || absoluteFile.parent_path() != absoluteTrash ||
+            absoluteFile.extension() != ".txt" ||
+            fs::is_symlink(trashedFile, ec) ||
+            !fs::is_regular_file(trashedFile, ec))
+        {
+            error = "Only ordinary .txt files inside user_maps/.trash are restorable";
+            return false;
+        }
+        fs::path target = userDirectory / trashedFile.filename();
+        if (!AvailableTarget(target, bundledDirectory))
+        {
+            const std::string stem = trashedFile.stem().string().substr(0, 34);
+            for (int number = 2; number < 10000; ++number)
+            {
+                const fs::path candidate = userDirectory /
+                    (stem + "_restored_" + std::to_string(number) + ".txt");
+                if (AvailableTarget(candidate, bundledDirectory))
+                {
+                    target = candidate;
+                    break;
+                }
+            }
+            if (!AvailableTarget(target, bundledDirectory))
+            {
+                error = "No available filename for restored map";
+                return false;
+            }
+        }
+        fs::rename(trashedFile, target, ec);
+        if (ec)
+        {
+            error = "Could not restore map: " + ec.message();
+            return false;
+        }
+        restored = target;
+        return true;
+    }
+
 }

@@ -156,6 +156,28 @@ int main()
         }
     }
 
+    // Phase 11H: list trashed maps and restore without overwriting
+    // an existing user or bundled map.
+    {
+        auto trashedMaps = EditorMapIO::ListTrashed(user);
+        CHECK(!trashedMaps.empty());
+        const fs::path trashPath = trashedMaps.front().path;
+        EditorMapIO::Grid original = EditorMapIO::Blank();
+        CHECK(EditorMapIO::Read(trashPath, original, error));
+        const fs::path conflicting = user / trashPath.filename();
+        CHECK(EditorMapIO::Write(conflicting, original, false, error));
+        fs::path restored;
+        CHECK(EditorMapIO::RestoreUserMap(
+            trashPath, bundled, user, restored, error));
+        CHECK(fs::exists(restored));
+        CHECK(restored != conflicting);
+        CHECK(!fs::exists(trashPath));
+        CHECK(EditorMapIO::Read(restored, loaded, error));
+        CHECK(loaded == original);
+        CHECK(!EditorMapIO::RestoreUserMap(
+            bundled / "level_01.txt", bundled, user, restored, error));
+    }
+
     fs::remove_all(temp, ec);
     std::cout << "EditorMapIOTests passed\n";
     return 0;

@@ -57,5 +57,13 @@ namespace DreamBox
                                  const std::filesystem::path& userDirectory,
                                  std::filesystem::path& trashed,
                                  std::string& error);
+
+        static std::vector<FileEntry> ListTrashed(
+            const std::filesystem::path& userDirectory);
+        static bool RestoreUserMap(const std::filesystem::path& trashedFile,
+                                   const std::filesystem::path& bundledDirectory,
+                                   const std::filesystem::path& userDirectory,
+                                   std::filesystem::path& restored,
+                                   std::string& error);
     };
 }

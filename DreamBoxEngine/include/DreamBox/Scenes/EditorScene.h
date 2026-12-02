@@ -51,11 +51,21 @@ namespace DreamBox
 
         enum class FileAction : int
         {
-            New, Previous, Next, Load, Save, SaveAs, Refresh,
-            Import, Rename, Delete, Count
+            Maps, Save, SaveAs, Count
         };
         static constexpr int FileActionCount =
             static_cast<int>(FileAction::Count);
+        enum class ManagerView { All, Bundled, User, Trash };
+        enum class ManagerConfirm { None, Delete, DiscardNew, DiscardLoad };
+        enum class ManagerControl : int
+        {
+            All, Bundled, User, Trash, Refresh, PageUp, PageDown,
+            New, Import, Open, Rename, Delete, Restore, Close, Count
+        };
+        static constexpr int ManagerControlCount =
+            static_cast<int>(ManagerControl::Count);
+        static constexpr std::size_t ManagerPageSize = 7;
+
         enum class DiscardAction
         {
             None, New, Load, Back
@@ -84,6 +94,27 @@ namespace DreamBox
         void CheckDialogResult();
         void RenameSelected(const std::filesystem::path& chosen);
         void DeleteSelected();
+        bool LoadSelectedMap();
+
+        void OpenMapManager();
+        void CloseMapManager();
+        void RefreshManagerList();
+        void UpdateManagerRows();
+        void ManagerChangeView(ManagerView view);
+        void ManagerChoose(const std::filesystem::path& path);
+        void ManagerMoveSelection(int direction);
+        void ManagerPage(int delta);
+        void ManagerOpenSelected();
+        void ManagerDeleteSelected();
+        void ManagerRestoreSelected();
+        void ManagerNewMap();
+        void ManagerConfirmAction();
+        void UpdateManagerConfirmation();
+        void ManagerHandleClick(float x, float y);
+        void ManagerHandleSearch(const Input& input);
+        void RenderMapManager(SDL_Renderer* renderer) const;
+        std::optional<EditorMapIO::FileEntry> ManagerSelectedEntry() const;
+        void ManagerSyncBrowseSelection();
 
         enum class FileDialogMode { None, Import, Rename };
         struct FileDialogState
@@ -129,6 +160,29 @@ namespace DreamBox
         std::shared_ptr<FileDialogState> m_fileDialog;
         std::filesystem::path m_dialogTarget;
         std::filesystem::path m_deleteConfirmation;
+
+        // Modal Map Manager: file operations remain in EditorMapIO, while
+        // this scene owns the interface and confirmation state.
+        bool m_managerOpen = false;
+        ManagerView m_managerView = ManagerView::All;
+        ManagerConfirm m_managerConfirm = ManagerConfirm::None;
+        std::filesystem::path m_managerConfirmPath;
+        std::vector<EditorMapIO::FileEntry> m_trashedMaps;
+        std::vector<EditorMapIO::FileEntry> m_managerEntries;
+        std::filesystem::path m_managerSelectedPath;
+        std::size_t m_managerPage = 0;
+        std::string m_managerSearch;
+        Uint64 m_managerLastClickMs = 0;
+        std::filesystem::path m_managerLastClickedPath;
+        std::unique_ptr<Text> m_managerTitle;
+        std::unique_ptr<Text> m_managerEmptyLabel;
+        std::unique_ptr<Text> m_managerSearchLabel;
+        std::unique_ptr<Text> m_managerCountLabel;
+        std::unique_ptr<Text> m_managerConfirmLabel;
+        std::unique_ptr<Text> m_managerYesText;
+        std::unique_ptr<Text> m_managerNoText;
+        std::array<std::unique_ptr<Text>, ManagerPageSize> m_managerRowLabels;
+        std::array<std::unique_ptr<Button>, ManagerControlCount> m_managerButtons;
         bool m_dirty = false;
         DiscardAction m_pendingDiscard = DiscardAction::None;
         int m_activeTool = 0;  // Floor by default.
