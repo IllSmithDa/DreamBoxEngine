@@ -79,6 +79,9 @@ set(BUILD_SHARED_LIBS ON CACHE BOOL "" FORCE)
 add_executable(
     DreamBoxEngine
 
+    # ---------------------------------
+    # Engine / gameplay / shared systems
+    # ---------------------------------
     src/DreamBoxEngine.cpp
     src/Engine.cpp
     src/Input.cpp
@@ -86,12 +89,8 @@ add_executable(
     src/GameObject.cpp
     src/Wall.cpp
     src/Collision.cpp
-    src/GameScene.cpp
-    src/EditorScene.cpp
     src/EditorMapIO.cpp
-    src/MainMenuScene.cpp
     src/Text.cpp
-    src/SettingsScene.cpp
     src/Button.cpp
     src/Texture.cpp
     src/SpriteAnimator.cpp
@@ -105,10 +104,25 @@ add_executable(
     src/InventoryPanel.cpp
     src/PauseMenu.cpp
     src/PickupSystem.cpp
+
+    # ---------------------------------
+    # Scenes (moved from src/)
+    # ---------------------------------
+    src/Scenes/GameScene.cpp
+    src/Scenes/EditorScene.cpp
+    src/Scenes/MainMenuScene.cpp
+    src/Scenes/SettingsScene.cpp
+
+    # ---------------------------------
+    # Specialized renderers
+    # ---------------------------------
     src/Renderers/GoldCoinRenderer.cpp
     src/Renderers/ChestRenderer.cpp
     src/Renderers/DoorRenderer.cpp
 
+    # ---------------------------------
+    # Shared headers
+    # ---------------------------------
     include/DreamBox/Engine.h
     include/DreamBox/Input.h
     include/DreamBox/Player.h
@@ -116,12 +130,8 @@ add_executable(
     include/DreamBox/Wall.h
     include/DreamBox/Collision.h
     include/DreamBox/Scene.h
-    include/DreamBox/GameScene.h
-    include/DreamBox/EditorScene.h
     include/DreamBox/EditorMapIO.h
-    include/DreamBox/MainMenuScene.h
     include/DreamBox/Text.h
-    include/DreamBox/SettingsScene.h
     include/DreamBox/Button.h
     include/DreamBox/Texture.h
     include/DreamBox/SpriteAnimator.h
@@ -139,11 +149,22 @@ add_executable(
     include/DreamBox/WorldProgress.h
     include/DreamBox/GroundPickup.h
     include/DreamBox/PickupSystem.h
+
+    # ---------------------------------
+    # Scene headers (moved under Scenes/)
+    # ---------------------------------
+    include/DreamBox/Scenes/GameScene.h
+    include/DreamBox/Scenes/EditorScene.h
+    include/DreamBox/Scenes/MainMenuScene.h
+    include/DreamBox/Scenes/SettingsScene.h
+
+    # ---------------------------------
+    # Renderer headers
+    # ---------------------------------
     include/DreamBox/Renderers/GoldCoinRenderer.h
     include/DreamBox/Renderers/ChestRenderer.h
     include/DreamBox/Renderers/DoorRenderer.h
-    
-)   
+)
 
 target_include_directories(
     DreamBoxEngine

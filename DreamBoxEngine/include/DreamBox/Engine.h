@@ -7,7 +7,7 @@
 #include <vector>
 #include <memory>
 #include "DreamBox/Scene.h"
-#include "DreamBox/GameScene.h"
+#include "DreamBox/Scenes/GameScene.h"
 #include "DreamBox/EngineSettings.h"
 
 namespace DreamBox

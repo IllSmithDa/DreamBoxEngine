@@ -3,10 +3,10 @@
 #include <SDL3_ttf/SDL_ttf.h>
 #include "DreamBox/Engine.h"
 #include "DreamBox/Scene.h"
-#include "DreamBox/MainMenuScene.h"
-#include "DreamBox/GameScene.h"
-#include "DreamBox/SettingsScene.h"
-#include "DreamBox/EditorScene.h"
+#include "DreamBox/Scenes/MainMenuScene.h"
+#include "DreamBox/Scenes/GameScene.h"
+#include "DreamBox/Scenes/SettingsScene.h"
+#include "DreamBox/Scenes/EditorScene.h"
 
 namespace DreamBox
 {

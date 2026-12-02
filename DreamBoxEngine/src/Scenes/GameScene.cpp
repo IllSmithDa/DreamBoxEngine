@@ -1,4 +1,4 @@
-#include "DreamBox/GameScene.h"
+#include "DreamBox/Scenes/GameScene.h"
 #include "DreamBox/Collision.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>

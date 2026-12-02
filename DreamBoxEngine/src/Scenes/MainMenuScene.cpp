@@ -1,4 +1,4 @@
-#include "DreamBox/MainMenuScene.h"
+#include "DreamBox/Scenes/MainMenuScene.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 

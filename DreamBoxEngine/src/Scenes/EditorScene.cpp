@@ -1,4 +1,4 @@
-#include "DreamBox/EditorScene.h"
+#include "DreamBox/Scenes/EditorScene.h"
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_log.h>

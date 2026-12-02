@@ -1,5 +1,5 @@
 
-#include "DreamBox/SettingsScene.h"
+#include "DreamBox/Scenes/SettingsScene.h"
 
 #include <SDL3/SDL_filesystem.h>
 #include <string>
