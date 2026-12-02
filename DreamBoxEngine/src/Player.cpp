@@ -15,13 +15,11 @@ namespace DreamBox
     {
     }
 
-
     void Player::Update(
         const Input& input,
         float deltaTime
     )
     {
-        // Vertical movement
         if (input.IsKeyDown(SDL_SCANCODE_W) ||
             input.IsKeyDown(SDL_SCANCODE_UP))
         {
@@ -34,7 +32,6 @@ namespace DreamBox
             m_bounds.y += m_speed * deltaTime;
         }
 
-        // Horizontal movement
         if (input.IsKeyDown(SDL_SCANCODE_A) ||
             input.IsKeyDown(SDL_SCANCODE_LEFT))
         {
@@ -53,12 +50,8 @@ namespace DreamBox
         float deltaTime
     ) const
     {
-        SDL_FPoint direction{
-            0.0f,
-            0.0f
-        };
+        SDL_FPoint direction{0.0f, 0.0f};
 
-        // Determine movement direction.
         if (input.IsKeyDown(SDL_SCANCODE_W) ||
             input.IsKeyDown(SDL_SCANCODE_UP))
         {
@@ -83,8 +76,6 @@ namespace DreamBox
             direction.x += 1.0f;
         }
 
-        // Normalize diagonal movement so it has the same
-        // overall speed as horizontal or vertical movement.
         const float length = std::sqrt(
             direction.x * direction.x +
             direction.y * direction.y
@@ -96,15 +87,12 @@ namespace DreamBox
             direction.y /= length;
         }
 
-        const float distance =
-            m_speed * deltaTime;
-
+        const float distance = m_speed * deltaTime;
         return SDL_FPoint{
             direction.x * distance,
             direction.y * distance
         };
     }
-
 
     void Player::Render(SDL_Renderer* renderer) const
     {
@@ -113,40 +101,27 @@ namespace DreamBox
             return;
         }
 
-        SDL_SetRenderDrawColor(
-            renderer,
-            255,
-            50,
-            50,
-            255
-        );
-
-        SDL_RenderFillRect(
-            renderer,
-            &m_bounds
-        );
+        SDL_SetRenderDrawColor(renderer, 255, 50, 50, 255);
+        SDL_RenderFillRect(renderer, &m_bounds);
     }
-    
+
     SDL_FRect Player::GetCollisionBounds() const
     {
-        // Full player bounds used for rendering.
+        // Keep physics independent of the full visual sprite.
         const SDL_FRect visual = GetBounds();
-    
-        // Collision dimensions.
-        constexpr float hitboxWidth = 48.0f;
-        constexpr float hitboxHeight = 32.0f;
-    
-        // Distance above the sprite's bottom edge.
-        constexpr float bottomOffset = 8.0f;
-    
-        SDL_FRect collision{
+
+        // Fits inside a single 40x40 map tile, including doorways.
+        constexpr float hitboxWidth = 24.0f;
+        constexpr float hitboxHeight = 18.0f;
+
+        // Align the feet hitbox close to the sprite's bottom edge.
+        constexpr float bottomOffset = 4.0f;
+
+        return SDL_FRect{
             visual.x + (visual.w - hitboxWidth) / 2.0f,
             visual.y + visual.h - hitboxHeight - bottomOffset,
             hitboxWidth,
             hitboxHeight
         };
-    
-        return collision;
     }
-
 }

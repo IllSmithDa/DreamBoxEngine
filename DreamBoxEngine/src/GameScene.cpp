@@ -18,9 +18,9 @@ namespace DreamBox
         : m_player{
             300.0f,
             200.0f,
-            100.0f,
-            100.0f,
-            200.0f
+            48.0f,   // Visual size: 3x the 16px sprite frame.
+            48.0f,
+            200.0f   // Movement speed unchanged.
         }
     {
 
