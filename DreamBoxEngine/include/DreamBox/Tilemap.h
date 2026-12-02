@@ -1,11 +1,11 @@
-
 #pragma once
 
 #include <SDL3/SDL_render.h>
-#include <optional>
 #include <SDL3/SDL_rect.h>
+#include <optional>
 #include <memory>
 #include <array>
+#include <istream>
 #include <cstdint>
 #include <vector>
 #include <string>
@@ -20,17 +20,15 @@ namespace DreamBox
         static constexpr int Rows = 18;
         static constexpr float TileSize = 40.0f;
 
-        void LoadTileset(SDL_Renderer* renderer);
+        using Grid = std::array<std::array<char, Columns>, Rows>;
 
         Tilemap();
-
+        void LoadTileset(SDL_Renderer* renderer);
         void Render(SDL_Renderer* renderer) const;
 
-        bool CollidesWithWall(
-            const SDL_FRect& hitbox
-        ) const;
-
+        bool CollidesWithWall(const SDL_FRect& hitbox) const;
         bool LoadFromFile(const std::string& filePath);
+        bool LoadFromGrid(const Grid& grid);
 
         std::optional<SDL_FPoint> GetPlayerSpawn() const
         {
@@ -38,14 +36,12 @@ namespace DreamBox
         }
 
         // Compatibility helper: returns the first exit, if any.
-        // Use GetExitBoundsAll() when processing multiple exits.
         std::optional<SDL_FRect> GetExitBounds() const
         {
             if (m_exitBoundsList.empty())
             {
                 return std::nullopt;
             }
-
             return m_exitBoundsList.front();
         }
 
@@ -53,10 +49,12 @@ namespace DreamBox
         {
             return m_exitBoundsList;
         }
+
         const std::vector<SDL_FRect>& GetChestBounds() const
         {
             return m_chestBounds;
         }
+
         const std::vector<SDL_FRect>& GetDoorBounds() const
         {
             return m_doorBounds;
@@ -66,20 +64,18 @@ namespace DreamBox
         {
             return m_goldPickupBounds;
         }
+
     private:
+        bool LoadFromStream(std::istream& file, const std::string& source);
+
         enum class Tile : std::uint8_t
         {
             Floor,
             Wall
         };
 
-        std::array<Tile, Columns* Rows> m_tiles{};
-
-        SDL_FRect GetTileBounds(
-            int column,
-            int row
-        ) const;
-
+        std::array<Tile, Columns * Rows> m_tiles{};
+        SDL_FRect GetTileBounds(int column, int row) const;
         std::unique_ptr<Texture> m_tileset;
         std::optional<SDL_FPoint> m_playerSpawn;
         std::vector<SDL_FRect> m_exitBoundsList;

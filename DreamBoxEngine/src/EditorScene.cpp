@@ -153,6 +153,13 @@ namespace DreamBox
             SDL_FRect{1000.0f, 566.0f, 204.0f, 55.0f},
             regularFont, 22.0f, "BACK");
 
+        // The editor stays in memory during play-testing. This is separate
+        // from SAVE and never writes a draft to disk.
+        m_playtestButton = std::make_unique<Button>(
+            renderer,
+            SDL_FRect{1038.0f, 72.0f, 182.0f, 42.0f},
+            regularFont, 17.0f, "PLAY TEST");
+
         // File controls sit beneath the editor grid, not inside the palette.
         struct FileButtonDef { const char* title; SDL_FRect bounds; };
         const std::array<FileButtonDef, FileActionCount> fileButtons{{
@@ -267,8 +274,41 @@ namespace DreamBox
         m_selectedCell = cell;
     }
 
+    bool EditorScene::CanLaunchPlaytest()
+    {
+        int spawnCount = 0;
+        for (const auto& row : m_map)
+        {
+            for (char marker : row)
+            {
+                if (marker == 'P') ++spawnCount;
+                else if (marker != '.' && marker != '#' &&
+                         marker != 'C' && marker != 'D' &&
+                         marker != 'G' && marker != 'E')
+                {
+                    SetStatus("PLAY TEST: unexpected map marker");
+                    return false;
+                }
+            }
+        }
+        if (spawnCount != 1)
+        {
+            SetStatus("PLAY TEST: place exactly one player spawn (P)");
+            return false;
+        }
+        m_pendingDiscard = DiscardAction::None;
+        SDL_Log("EditorScene: launching in-memory playtest (draft preserved)");
+        return true;
+    }
+
     SceneRequest EditorScene::Update(const Input& input, float)
     {
+        if (input.IsKeyPressed(SDL_SCANCODE_F5))
+        {
+            return CanLaunchPlaytest()
+                ? SceneRequest::StartPlaytest : SceneRequest::None;
+        }
+
         if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE))
         {
             if (AllowDiscard(DiscardAction::Back))
@@ -298,6 +338,8 @@ namespace DreamBox
         const float mouseY = input.GetMouseY();
         m_backHovered = m_backButton &&
             m_backButton->Contains(mouseX, mouseY);
+        m_playtestHovered = m_playtestButton &&
+            m_playtestButton->Contains(mouseX, mouseY);
         m_hoveredTool = PaletteAt(mouseX, mouseY);
         for (int i = 0; i < FileActionCount; ++i)
         {
@@ -336,6 +378,15 @@ namespace DreamBox
         {
             const float clickX = input.GetClickX();
             const float clickY = input.GetClickY();
+
+            if (m_playtestButton &&
+                m_playtestButton->Contains(clickX, clickY))
+            {
+                m_leftPainting = false;
+                m_wasRightDown = rightDown;
+                return CanLaunchPlaytest()
+                    ? SceneRequest::StartPlaytest : SceneRequest::None;
+            }
 
             if (m_backButton && m_backButton->Contains(clickX, clickY))
             {
@@ -853,6 +904,10 @@ namespace DreamBox
         if (m_backButton)
         {
             m_backButton->Render(renderer, false, m_backHovered);
+        }
+        if (m_playtestButton)
+        {
+            m_playtestButton->Render(renderer, false, m_playtestHovered);
         }
 
         // File-management toolbar and current browser selection.

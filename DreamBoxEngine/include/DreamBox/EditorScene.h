@@ -32,6 +32,9 @@ namespace DreamBox
 
         void Render(SDL_Renderer* renderer) const override;
 
+        // A snapshot: GameScene receives its own copy of the edited map.
+        EditorMapIO::Grid GetMapSnapshot() const { return m_map; }
+
     private:
         static constexpr int Columns = 32;
         static constexpr int Rows = 18;
@@ -65,6 +68,7 @@ namespace DreamBox
         void SetStatus(const std::string& message);
         bool AllowDiscard(DiscardAction action);
         bool SaveMap(bool saveAs);
+        bool CanLaunchPlaytest();
         void ClearDraft();
         void Browse(int direction);
         std::string ShortName(const std::string& name, std::size_t max) const;
@@ -113,6 +117,8 @@ namespace DreamBox
         std::unique_ptr<Text> m_sidebarHint;
         std::array<std::unique_ptr<Text>, PaletteCount> m_paletteLabels;
         std::unique_ptr<Button> m_backButton;
+        std::unique_ptr<Button> m_playtestButton;
+        bool m_playtestHovered = false;
         std::array<std::unique_ptr<Button>, FileActionCount> m_fileButtons;
         std::array<bool, FileActionCount> m_fileHovered{};
         std::unique_ptr<Text> m_workingLabel;

@@ -15,6 +15,8 @@ namespace DreamBox
         ToggleFullscreen,
         ToggleVSync,
         OpenEditor,
+        StartPlaytest,
+        ReturnToEditor,
         Quit
     };
 

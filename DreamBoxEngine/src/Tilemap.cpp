@@ -4,13 +4,14 @@
 #include "DreamBox/Tilemap.h"
 #include "DreamBox/Collision.h"
 #include <fstream>
+#include <sstream>
 #include <utility>
 
 namespace DreamBox
 {
     Tilemap::Tilemap()
     {
-
+      
         for (int row = 0; row < Rows; ++row)
         {
             for (int col = 0; col < Columns; ++col)
@@ -29,8 +30,8 @@ namespace DreamBox
 
                 m_tiles[row * Columns + col] =
                     (outerWall || centerWall)
-                    ? Tile::Wall
-                    : Tile::Floor;
+                        ? Tile::Wall
+                        : Tile::Floor;
             }
         }
     }
@@ -55,19 +56,19 @@ namespace DreamBox
         {
             return;
         }
-
+      
         constexpr float sourceTileSize = 16.0f;
-
+      
         for (int row = 0; row < Rows; ++row)
         {
             for (int col = 0; col < Columns; ++col)
             {
                 const Tile tile =
                     m_tiles[row * Columns + col];
-
+            
                 const SDL_FRect destination =
                     GetTileBounds(col, row);
-
+            
                 // Draw textured tiles when available.
                 if (m_tileset && m_tileset->IsLoaded())
                 {
@@ -79,16 +80,16 @@ namespace DreamBox
                         sourceTileSize,
                         sourceTileSize
                     };
-
+                  
                     m_tileset->Render(
                         renderer,
                         source,
                         destination
                     );
-
+                  
                     continue;
                 }
-
+              
                 // Fallback: colored rectangles.
                 if (tile == Tile::Wall)
                 {
@@ -108,7 +109,7 @@ namespace DreamBox
                         renderer, 42, 50, 62, 255
                     );
                 }
-
+              
                 SDL_RenderFillRect(
                     renderer,
                     &destination
@@ -177,24 +178,24 @@ namespace DreamBox
             SDL_Log("Cannot load tileset: renderer is null");
             return;
         }
-
+      
         const char* basePath = SDL_GetBasePath();
-
+      
         if (!basePath)
         {
             SDL_Log("Cannot determine application path");
             return;
         }
-
+      
         const std::string texturePath =
             std::string(basePath) +
             "assets/tiles/dreambox_terrain_tiles.png";
-
+      
         m_tileset = std::make_unique<Texture>(
             renderer,
             texturePath
         );
-
+      
         if (!m_tileset->IsLoaded())
         {
             SDL_Log("Failed to load tilemap texture");
@@ -212,27 +213,46 @@ namespace DreamBox
     )
     {
         std::ifstream file(filePath);
-
+    
         if (!file.is_open())
         {
             SDL_Log(
                 "Failed to open map file: %s",
                 filePath.c_str()
             );
-
+        
             return false;
         }
+        return LoadFromStream(file, filePath);
+    }
+
+    bool Tilemap::LoadFromGrid(const Grid& grid)
+    {
+        std::stringstream text;
+        for (const auto& row : grid)
+        {
+            text.write(row.data(), static_cast<std::streamsize>(row.size()));
+            text.put('\n');
+        }
+        return LoadFromStream(text, "<editor playtest>");
+    }
+
+    bool Tilemap::LoadFromStream(
+        std::istream& file,
+        const std::string& filePath
+    )
+    {
         // spawn in player
         std::optional<SDL_FPoint> newSpawn;
         // Temporary storage prevents a bad map
         // from partially replacing the current map.
-        std::array<Tile, Columns* Rows> newTiles{};
+        std::array<Tile, Columns * Rows> newTiles{};
         // Multiple exits may be defined within a level.
         std::vector<SDL_FRect> newExitBounds;
-
+    
         //check for chests
         std::vector<SDL_FRect> newChestBounds;
-
+        
         // door check
         std::vector<SDL_FRect> newDoorBounds;
 
@@ -240,7 +260,7 @@ namespace DreamBox
         std::vector<SDL_FRect> newGoldPickupBounds;
 
         std::string line;
-
+    
         for (int row = 0; row < Rows; ++row)
         {
             if (!std::getline(file, line))
@@ -249,16 +269,16 @@ namespace DreamBox
                     "Map has too few rows: %s",
                     filePath.c_str()
                 );
-
+            
                 return false;
             }
-
+        
             // Handle Windows-style CRLF line endings.
             if (!line.empty() && line.back() == '\r')
             {
                 line.pop_back();
             }
-
+        
             if (line.size() !=
                 static_cast<std::size_t>(Columns))
             {
@@ -269,117 +289,117 @@ namespace DreamBox
                     Columns,
                     line.size()
                 );
-
+            
                 return false;
             }
-
+        
             for (int col = 0; col < Columns; ++col)
             {
                 Tile tile;
 
                 switch (line[col])
                 {
-                case '.':
-                    tile = Tile::Floor;
-                    break;
+                    case '.':
+                        tile = Tile::Floor;
+                        break;
+                
+                    case '#':
+                        tile = Tile::Wall;
+                        break;
+                    case 'C':
+                        {
+                            // Chest locations behave like floor tiles.
+                            tile = Tile::Floor;
+                        
+                            // Record the chest's position.
+                            newChestBounds.push_back(
+                                SDL_FRect{
+                                    static_cast<float>(col) * TileSize,
+                                    static_cast<float>(row) * TileSize,
+                                    TileSize,
+                                    TileSize
+                                }
+                            );
+                        
+                            break;
+                        }
+                    case 'D':
+                        {
+                            tile = Tile::Floor;
+                        
+                            newDoorBounds.push_back(
+                                SDL_FRect{
+                                    static_cast<float>(col) * TileSize,
+                                    static_cast<float>(row) * TileSize,
+                                    TileSize,
+                                    TileSize
+                                }
+                            );
+                        
+                            break;
+                        }
+                    case 'G':
+                        {
+                            // Gold pickups sit on walkable floor tiles.
+                            tile = Tile::Floor;
 
-                case '#':
-                    tile = Tile::Wall;
-                    break;
-                case 'C':
-                {
-                    // Chest locations behave like floor tiles.
-                    tile = Tile::Floor;
+                            newGoldPickupBounds.push_back(
+                                SDL_FRect{
+                                    static_cast<float>(col) * TileSize,
+                                    static_cast<float>(row) * TileSize,
+                                    TileSize,
+                                    TileSize
+                                }
+                            );
 
-                    // Record the chest's position.
-                    newChestBounds.push_back(
-                        SDL_FRect{
+                            break;
+                        }
+                    case 'E':
+                        // Every E is a separate walkable exit tile.
+                        tile = Tile::Floor;
+                        newExitBounds.push_back(SDL_FRect{
                             static_cast<float>(col) * TileSize,
                             static_cast<float>(row) * TileSize,
                             TileSize,
                             TileSize
-                        }
-                    );
-
-                    break;
-                }
-                case 'D':
-                {
-                    tile = Tile::Floor;
-
-                    newDoorBounds.push_back(
-                        SDL_FRect{
-                            static_cast<float>(col) * TileSize,
-                            static_cast<float>(row) * TileSize,
-                            TileSize,
-                            TileSize
-                        }
-                    );
-
-                    break;
-                }
-                case 'G':
-                {
-                    // Gold pickups sit on walkable floor tiles.
-                    tile = Tile::Floor;
-
-                    newGoldPickupBounds.push_back(
-                        SDL_FRect{
-                            static_cast<float>(col) * TileSize,
-                            static_cast<float>(row) * TileSize,
-                            TileSize,
-                            TileSize
-                        }
-                    );
-
-                    break;
-                }
-                case 'E':
-                    // Every E is a separate walkable exit tile.
-                    tile = Tile::Floor;
-                    newExitBounds.push_back(SDL_FRect{
-                        static_cast<float>(col) * TileSize,
-                        static_cast<float>(row) * TileSize,
-                        TileSize,
-                        TileSize
                         });
-                    break;
+                        break;
 
-                case 'P':
-                    // Prevent multiple spawn markers.
-                    if (newSpawn.has_value())
-                    {
+                    case 'P':
+                        // Prevent multiple spawn markers.
+                        if (newSpawn.has_value())
+                        {
+                            SDL_Log(
+                                "Map contains multiple player spawns."
+                            );
+                            return false;
+                        }
+                    
+                        // The spawn tile behaves like floor.
+                        tile = Tile::Floor;
+                    
+                        // Center of the marked tile.
+                        newSpawn = SDL_FPoint{
+                            (static_cast<float>(col) + 0.5f) * TileSize,
+                            (static_cast<float>(row) + 0.5f) * TileSize
+                        };
+                        break;
+                    
+                    default:
                         SDL_Log(
-                            "Map contains multiple player spawns."
+                            "Invalid tile '%c' at row %d, column %d",
+                            line[col],
+                            row + 1,
+                            col + 1
                         );
                         return false;
-                    }
-
-                    // The spawn tile behaves like floor.
-                    tile = Tile::Floor;
-
-                    // Center of the marked tile.
-                    newSpawn = SDL_FPoint{
-                        (static_cast<float>(col) + 0.5f) * TileSize,
-                        (static_cast<float>(row) + 0.5f) * TileSize
-                    };
-                    break;
-
-                default:
-                    SDL_Log(
-                        "Invalid tile '%c' at row %d, column %d",
-                        line[col],
-                        row + 1,
-                        col + 1
-                    );
-                    return false;
                 }
 
-
+            
                 newTiles[row * Columns + col] = tile;
             }
         }
-
+    
         // Reject files with more rows than expected.
         if (std::getline(file, line))
         {
@@ -387,10 +407,10 @@ namespace DreamBox
                 "Map has too many rows: %s",
                 filePath.c_str()
             );
-
+        
             return false;
         }
-
+    
         // Only replace the current map after validation.
         m_tiles = newTiles;
         m_playerSpawn = newSpawn;
@@ -409,7 +429,7 @@ namespace DreamBox
             m_doorBounds.size(),
             m_goldPickupBounds.size()
         );
-
+    
         return true;
     }
 

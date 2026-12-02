@@ -11,7 +11,10 @@
 
 namespace DreamBox
 {
-    GameScene::GameScene(SDL_Renderer* renderer)
+    GameScene::GameScene(
+        SDL_Renderer* renderer,
+        std::optional<Tilemap::Grid> playtestMap
+    )
         : m_player{
             300.0f,
             200.0f,
@@ -21,14 +24,16 @@ namespace DreamBox
         }
     {
 
-        if (!LoadLevel(1))
+        m_isPlaytest = playtestMap.has_value();
+        m_levelLoaded = m_isPlaytest
+            ? (m_tilemap.LoadFromGrid(*playtestMap) && ApplyLoadedMap(0))
+            : LoadLevel(1);
+        if (!m_levelLoaded)
         {
-            SDL_Log(
-                "Unable to load Level 1. "
-                "Using the default tilemap."
-            );
+            SDL_Log(m_isPlaytest
+                ? "Unable to load play-test map."
+                : "Unable to load Level 1; using the default tilemap.");
         }
-
 
         m_tilemap.LoadTileset(renderer);
         const char* basePath = SDL_GetBasePath( );
@@ -118,6 +123,12 @@ namespace DreamBox
         float deltaTime
     )
     {
+        // F5 always returns to the preserved editor, even with an overlay up.
+        if (m_isPlaytest && input.IsKeyPressed(SDL_SCANCODE_F5))
+        {
+            return SceneRequest::ReturnToEditor;
+        }
+
 
         // ==================================
         // Overlay input handling
@@ -143,7 +154,9 @@ namespace DreamBox
                     break;
 
                 case PauseMenuAction::MainMenu:
-                    return SceneRequest::MainMenu;
+                    return m_isPlaytest
+                        ? SceneRequest::ReturnToEditor
+                        : SceneRequest::MainMenu;
 
                 case PauseMenuAction::None:
                 default:
@@ -342,6 +355,12 @@ namespace DreamBox
         if (onExit &&
             (pendingExitRequested || keyboardExitRequested))
         {
+            if (m_isPlaytest)
+            {
+                SDL_Log("Playtest exit activated: returning to editor");
+                return SceneRequest::ReturnToEditor;
+            }
+
             const int nextLevel =
                 (m_currentLevel == 1) ? 2 : 1;
         
@@ -675,6 +694,11 @@ namespace DreamBox
             return false;
         }
 
+        return ApplyLoadedMap(level);
+    }
+
+    bool GameScene::ApplyLoadedMap(int level)
+    {
         // use interactions tilemaps door and door rendering
         m_interactions.Initialize(
             m_tilemap.GetChestBounds(),
