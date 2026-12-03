@@ -110,6 +110,7 @@ namespace DreamBox
         void ManagerNewMap();
         void ManagerConfirmAction();
         void UpdateManagerConfirmation();
+        bool ManagerControlEnabled(ManagerControl control) const;
         void ManagerHandleClick(float x, float y);
         void ManagerHandleSearch(const Input& input);
         void RenderMapManager(SDL_Renderer* renderer) const;
@@ -176,13 +177,19 @@ namespace DreamBox
         std::filesystem::path m_managerLastClickedPath;
         std::unique_ptr<Text> m_managerTitle;
         std::unique_ptr<Text> m_managerEmptyLabel;
+        std::unique_ptr<Text> m_managerNameHeading;
+        std::unique_ptr<Text> m_managerTypeHeading;
         std::unique_ptr<Text> m_managerSearchLabel;
         std::unique_ptr<Text> m_managerCountLabel;
+        std::unique_ptr<Text> m_managerConfirmTitle;
         std::unique_ptr<Text> m_managerConfirmLabel;
+        std::unique_ptr<Text> m_managerConfirmDetail;
         std::unique_ptr<Text> m_managerYesText;
         std::unique_ptr<Text> m_managerNoText;
         std::array<std::unique_ptr<Text>, ManagerPageSize> m_managerRowLabels;
+        std::array<std::unique_ptr<Text>, ManagerPageSize> m_managerRowTypeLabels;
         std::array<std::unique_ptr<Button>, ManagerControlCount> m_managerButtons;
+        std::array<SDL_FRect, ManagerControlCount> m_managerButtonBounds{};
         bool m_dirty = false;
         DiscardAction m_pendingDiscard = DiscardAction::None;
         int m_activeTool = 0;  // Floor by default.

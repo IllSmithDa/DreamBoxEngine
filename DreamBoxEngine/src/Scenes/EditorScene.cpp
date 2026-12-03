@@ -87,10 +87,17 @@ namespace DreamBox
         constexpr float PaletteStepY = 82.0f;
 
         constexpr SDL_FRect ManagerWindow{218.0f, 60.0f, 844.0f, 603.0f};
-        constexpr float ManagerRowX = 250.0f;
-        constexpr float ManagerRowY = 245.0f;
-        constexpr float ManagerRowW = 780.0f;
-        constexpr float ManagerRowStep = 40.0f;
+        constexpr float ManagerRowX = 245.0f;
+        constexpr float ManagerRowY = 260.0f;
+        constexpr float ManagerRowW = 790.0f;
+        constexpr float ManagerRowH = 34.0f;
+        constexpr float ManagerRowStep = 38.0f;
+
+        // One centered confirmation dialog and buttons shared by drawing
+        // and hit-testing, so their positions cannot drift apart.
+        constexpr SDL_FRect ConfirmWindow{326.0f, 257.0f, 628.0f, 216.0f};
+        constexpr SDL_FRect ConfirmAccept{466.0f, 408.0f, 160.0f, 42.0f};
+        constexpr SDL_FRect ConfirmCancel{654.0f, 408.0f, 160.0f, 42.0f};
 
         bool InRect(float x, float y, const SDL_FRect& rect)
         {
@@ -164,7 +171,7 @@ namespace DreamBox
             renderer, boldFont, 32.0f, "LEVEL EDITOR");
         m_helpText = std::make_unique<Text>(
             renderer, regularFont, 13.0f,
-            "DRAG: PAINT / ERASE     CTRL+Z: UNDO     CTRL+Y: REDO     ESC: MENU");
+            "DRAG: PAINT / ERASE     CTRL+Z: UNDO     CTRL+Y: REDO     ESC: EXIT EDITOR");
         m_sidebarTitle = std::make_unique<Text>(
             renderer, boldFont, 20.0f, "EDITOR TOOLS");
         m_sidebarHint = std::make_unique<Text>(
@@ -188,7 +195,7 @@ namespace DreamBox
         m_backButton = std::make_unique<Button>(
             renderer,
             SDL_FRect{1000.0f, 566.0f, 204.0f, 55.0f},
-            regularFont, 22.0f, "BACK");
+            regularFont, 19.0f, "EXIT EDITOR");
 
         // The editor stays in memory during play-testing. This is separate
         // from SAVE and never writes a draft to disk.
@@ -213,27 +220,32 @@ namespace DreamBox
         m_managerTitle = std::make_unique<Text>(
             renderer, boldFont, 27.0f, "MAP MANAGER");
         m_managerEmptyLabel = std::make_unique<Text>(
-            renderer, regularFont, 18.0f,
-            "No maps match this view or search.");
+            renderer, regularFont, 17.0f,
+            "No maps found in this view.");
+        m_managerNameHeading = std::make_unique<Text>(
+            renderer, regularFont, 13.0f, "MAP NAME");
+        m_managerTypeHeading = std::make_unique<Text>(
+            renderer, regularFont, 13.0f, "TYPE / ACCESS");
         struct ManagerButtonDef { const char* label; SDL_FRect bounds; };
         const std::array<ManagerButtonDef, ManagerControlCount> managerDefs{{
-            {"ALL",      {250.0f, 194.0f, 115.0f, 34.0f}},
-            {"BUILT-IN", {373.0f, 194.0f, 115.0f, 34.0f}},
-            {"MY MAPS",  {496.0f, 194.0f, 115.0f, 34.0f}},
-            {"TRASH",    {619.0f, 194.0f, 115.0f, 34.0f}},
-            {"REFRESH",  {868.0f, 194.0f, 162.0f, 34.0f}},
-            {"PREV",     {250.0f, 532.0f, 85.0f, 32.0f}},
-            {"NEXT",     {342.0f, 532.0f, 85.0f, 32.0f}},
-            {"NEW",      {250.0f, 578.0f, 92.0f, 42.0f}},
-            {"IMPORT",   {349.0f, 578.0f, 94.0f, 42.0f}},
-            {"OPEN",     {450.0f, 578.0f, 92.0f, 42.0f}},
-            {"RENAME",   {549.0f, 578.0f, 98.0f, 42.0f}},
-            {"DELETE",   {654.0f, 578.0f, 98.0f, 42.0f}},
-            {"RESTORE",  {759.0f, 578.0f, 119.0f, 42.0f}},
-            {"CLOSE",    {885.0f, 578.0f, 145.0f, 42.0f}}
+            {"ALL",      {245.0f, 193.0f, 119.0f, 34.0f}},
+            {"BUILT-IN", {374.0f, 193.0f, 119.0f, 34.0f}},
+            {"MY MAPS",  {503.0f, 193.0f, 119.0f, 34.0f}},
+            {"TRASH",    {632.0f, 193.0f, 119.0f, 34.0f}},
+            {"REFRESH",  {890.0f, 193.0f, 145.0f, 34.0f}},
+            {"PREV",     {245.0f, 535.0f, 86.0f, 32.0f}},
+            {"NEXT",     {340.0f, 535.0f, 86.0f, 32.0f}},
+            {"NEW",      {245.0f, 581.0f, 90.0f, 39.0f}},
+            {"IMPORT",   {343.0f, 581.0f, 102.0f, 39.0f}},
+            {"OPEN",     {475.0f, 581.0f, 90.0f, 39.0f}},
+            {"RENAME",   {573.0f, 581.0f, 102.0f, 39.0f}},
+            {"DELETE",   {683.0f, 581.0f, 102.0f, 39.0f}},
+            {"RESTORE",  {793.0f, 581.0f, 110.0f, 39.0f}},
+            {"CLOSE",    {911.0f, 581.0f, 124.0f, 39.0f}}
         }};
         for (int i = 0; i < ManagerControlCount; ++i)
         {
+            m_managerButtonBounds[i] = managerDefs[i].bounds;
             m_managerButtons[i] = std::make_unique<Button>(
                 renderer, managerDefs[i].bounds, regularFont, 14.0f,
                 managerDefs[i].label);
@@ -447,8 +459,9 @@ namespace DreamBox
                 if (input.IsKeyPressed(SDL_SCANCODE_DOWN)) ManagerMoveSelection(1);
                 if (input.IsKeyPressed(SDL_SCANCODE_PAGEUP)) ManagerPage(-1);
                 if (input.IsKeyPressed(SDL_SCANCODE_PAGEDOWN)) ManagerPage(1);
-                if (input.IsKeyPressed(SDL_SCANCODE_RETURN) ||
-                    input.IsKeyPressed(SDL_SCANCODE_KP_ENTER))
+                if ((input.IsKeyPressed(SDL_SCANCODE_RETURN) ||
+                     input.IsKeyPressed(SDL_SCANCODE_KP_ENTER)) &&
+                    ManagerControlEnabled(ManagerControl::Open))
                     ManagerOpenSelected();
             }
             if (input.WasLeftMousePressed())
@@ -761,7 +774,7 @@ namespace DreamBox
         }
         m_pendingDiscard = action;
         const char* label = action == DiscardAction::New ? "NEW"
-            : action == DiscardAction::Load ? "LOAD" : "BACK / ESC";
+            : action == DiscardAction::Load ? "LOAD" : "EXIT EDITOR / ESC";
         SetStatus(std::string("Unsaved changes: press ") + label +
                   " again to discard them.");
         return false;
@@ -1442,17 +1455,20 @@ namespace DreamBox
         for (std::size_t i = 0; i < ManagerPageSize; ++i)
         {
             m_managerRowLabels[i].reset();
+            m_managerRowTypeLabels[i].reset();
             if (start + i >= m_managerEntries.size()) continue;
             const auto& entry = m_managerEntries[start + i];
             const char* group = m_managerView == ManagerView::Trash
-                ? "TRASH" : (entry.bundled ? "BUILT-IN / READ ONLY" : "MY MAP");
+                ? "IN TRASH" : (entry.bundled ? "BUILT-IN / READ ONLY" : "MY MAP");
             m_managerRowLabels[i] = std::make_unique<Text>(
-                m_renderer, m_regularFontPath, 16.0f,
-                ShortName(entry.name, 44) + "     [" + group + "]");
+                m_renderer, m_regularFontPath, 15.0f,
+                ShortName(entry.name, 35));
+            m_managerRowTypeLabels[i] = std::make_unique<Text>(
+                m_renderer, m_regularFontPath, 13.0f, group);
         }
         const std::string filter = m_managerSearch.empty()
-            ? "TYPE TO SEARCH MAP NAMES  (A-Z, 0-9, -, _; BACKSPACE)"
-            : "SEARCH: " + ShortName(m_managerSearch, 65) + "  (BACKSPACE TO EDIT)";
+            ? "SEARCH MAPS  (TYPE TO FILTER; BACKSPACE TO EDIT)"
+            : "SEARCH: " + ShortName(m_managerSearch, 55);
         m_managerSearchLabel = std::make_unique<Text>(
             m_renderer, m_regularFontPath, 15.0f, filter);
         const std::size_t pages = m_managerEntries.empty()
@@ -1678,13 +1694,45 @@ namespace DreamBox
         }
     }
 
+    bool EditorScene::ManagerControlEnabled(ManagerControl control) const
+    {
+        const auto selected = ManagerSelectedEntry();
+        const bool inTrash = m_managerView == ManagerView::Trash;
+        switch (control)
+        {
+        case ManagerControl::PageUp:
+            return m_managerPage > 0;
+        case ManagerControl::PageDown:
+            return (m_managerPage + 1) * ManagerPageSize < m_managerEntries.size();
+        case ManagerControl::Open:
+            return selected.has_value() && !inTrash;
+        case ManagerControl::Rename:
+        case ManagerControl::Delete:
+            return selected.has_value() && !inTrash && !selected->bundled;
+        case ManagerControl::Restore:
+            return selected.has_value() && inTrash;
+        case ManagerControl::All:
+        case ManagerControl::Bundled:
+        case ManagerControl::User:
+        case ManagerControl::Trash:
+        case ManagerControl::Refresh:
+        case ManagerControl::New:
+        case ManagerControl::Import:
+        case ManagerControl::Close:
+            return true;
+        case ManagerControl::Count:
+            return false;
+        }
+        return false;
+    }
+
     void EditorScene::ManagerHandleClick(float x, float y)
     {
         if (m_managerConfirm != ManagerConfirm::None)
         {
-            if (InRect(x, y, SDL_FRect{575, 377, 190, 44}))
+            if (InRect(x, y, ConfirmAccept))
                 ManagerConfirmAction();
-            else if (InRect(x, y, SDL_FRect{785, 377, 160, 44}))
+            else if (InRect(x, y, ConfirmCancel))
                 m_managerConfirm = ManagerConfirm::None;
             return;
         }
@@ -1692,6 +1740,8 @@ namespace DreamBox
         {
             if (!m_managerButtons[i] ||
                 !m_managerButtons[i]->Contains(x, y)) continue;
+            // Disabled actions remain visible but cannot be triggered.
+            if (!ManagerControlEnabled(static_cast<ManagerControl>(i))) return;
             switch (static_cast<ManagerControl>(i))
             {
             case ManagerControl::All: ManagerChangeView(ManagerView::All); break;
@@ -1723,7 +1773,7 @@ namespace DreamBox
             if (index >= m_managerEntries.size()) break;
             const SDL_FRect row{ManagerRowX,
                 ManagerRowY + static_cast<float>(i) * ManagerRowStep,
-                ManagerRowW, 37.0f};
+                ManagerRowW, ManagerRowH};
             if (!InRect(x, y, row)) continue;
             const auto path = m_managerEntries[index].path;
             const Uint64 now = SDL_GetTicks();
@@ -1739,39 +1789,61 @@ namespace DreamBox
 
     void EditorScene::RenderMapManager(SDL_Renderer* renderer) const
     {
+        // Dim the editor behind the modal. The manager owns input while open.
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
         SDL_SetRenderDrawColor(renderer, 5, 10, 17, 215);
         const SDL_FRect backdrop{0.0f, 0.0f, 1280.0f, 720.0f};
         SDL_RenderFillRect(renderer, &backdrop);
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+
         Fill(renderer, ManagerWindow, 34, 44, 58);
         Outline(renderer, ManagerWindow, 121, 142, 163);
         if (m_managerTitle)
-            m_managerTitle->RenderCentered(renderer, 640, 102);
-        Fill(renderer, SDL_FRect{250, 138, 780, 41}, 25, 35, 46);
-        const SDL_FRect searchBox{250, 138, 780, 41};
+            m_managerTitle->RenderCentered(renderer, 640.0f, 103.0f);
+
+        // Search bar: keep the instructions short enough to be legible.
+        const SDL_FRect searchBox{245.0f, 139.0f, 790.0f, 39.0f};
+        Fill(renderer, searchBox, 25, 35, 46);
         Outline(renderer, searchBox, 77, 98, 120);
         if (m_managerSearchLabel)
-            m_managerSearchLabel->RenderCentered(renderer, 640, 160);
+            m_managerSearchLabel->RenderCentered(renderer, 640.0f, 158.5f);
+
+        // Consistent text columns make filenames easier to scan.
+        if (m_managerNameHeading)
+            m_managerNameHeading->RenderCentered(renderer, 470.0f, 242.0f);
+        if (m_managerTypeHeading)
+            m_managerTypeHeading->RenderCentered(renderer, 905.0f, 242.0f);
+
+        // Manager controls and tab selection.
         for (int i = 0; i < ManagerControlCount; ++i)
         {
             if (!m_managerButtons[i]) continue;
-            const auto button = static_cast<ManagerControl>(i);
+            const auto control = static_cast<ManagerControl>(i);
             const bool active =
-                (button == ManagerControl::All && m_managerView == ManagerView::All) ||
-                (button == ManagerControl::Bundled && m_managerView == ManagerView::Bundled) ||
-                (button == ManagerControl::User && m_managerView == ManagerView::User) ||
-                (button == ManagerControl::Trash && m_managerView == ManagerView::Trash);
+                (control == ManagerControl::All && m_managerView == ManagerView::All) ||
+                (control == ManagerControl::Bundled && m_managerView == ManagerView::Bundled) ||
+                (control == ManagerControl::User && m_managerView == ManagerView::User) ||
+                (control == ManagerControl::Trash && m_managerView == ManagerView::Trash);
             m_managerButtons[i]->Render(renderer, active, false);
+            if (!ManagerControlEnabled(control))
+            {
+                // Darken unavailable actions without changing Button's API.
+                SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+                SDL_SetRenderDrawColor(renderer, 18, 26, 36, 165);
+                SDL_RenderFillRect(renderer, &m_managerButtonBounds[i]);
+                SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+            }
         }
+
         for (std::size_t i = 0; i < ManagerPageSize; ++i)
         {
             const auto index = m_managerPage * ManagerPageSize + i;
             if (index >= m_managerEntries.size()) break;
             const auto& entry = m_managerEntries[index];
-            const SDL_FRect row{ManagerRowX,
+            const SDL_FRect row{
+                ManagerRowX,
                 ManagerRowY + static_cast<float>(i) * ManagerRowStep,
-                ManagerRowW, 37.0f};
+                ManagerRowW, ManagerRowH};
             const bool selected = entry.path == m_managerSelectedPath;
             Fill(renderer, row, selected ? 54 : 43,
                 selected ? 76 : 56, selected ? 100 : 72);
@@ -1779,54 +1851,86 @@ namespace DreamBox
                 selected ? 197 : 94, selected ? 105 : 113);
             if (m_managerRowLabels[i])
                 m_managerRowLabels[i]->RenderCentered(renderer,
-                    row.x + row.w / 2.0f, row.y + row.h / 2.0f);
+                    470.0f, row.y + row.h / 2.0f);
+            if (m_managerRowTypeLabels[i])
+                m_managerRowTypeLabels[i]->RenderCentered(renderer,
+                    905.0f, row.y + row.h / 2.0f);
         }
         if (m_managerCountLabel)
-            m_managerCountLabel->RenderCentered(renderer, 829, 549);
+            m_managerCountLabel->RenderCentered(renderer, 866.0f, 551.0f);
         if (m_managerEntries.empty() && m_managerEmptyLabel)
-            m_managerEmptyLabel->RenderCentered(renderer, 640, 373);
+            m_managerEmptyLabel->RenderCentered(renderer, 640.0f, 382.0f);
         if (m_statusLabel)
-            m_statusLabel->RenderCentered(renderer, 640, 642);
-        if (m_managerConfirm != ManagerConfirm::None)
-        {
-            const SDL_FRect prompt{307, 271, 666, 180};
-            Fill(renderer, prompt, 48, 57, 72);
-            Outline(renderer, prompt, 255, 202, 96);
-            if (m_managerConfirmLabel)
-                m_managerConfirmLabel->RenderCentered(renderer, 640, 327);
-            const SDL_FRect yes{575, 377, 190, 44};
-            const SDL_FRect no{785, 377, 160, 44};
-            Fill(renderer, yes, 122, 67, 54); Outline(renderer, yes, 210, 137, 112);
-            Fill(renderer, no, 60, 78, 98); Outline(renderer, no, 93, 114, 139);
-            if (m_managerYesText)
-                m_managerYesText->RenderCentered(renderer, 670, 399);
-            if (m_managerNoText)
-                m_managerNoText->RenderCentered(renderer, 865, 399);
-        }
+            m_statusLabel->RenderCentered(renderer, 640.0f, 643.0f);
+
+        if (m_managerConfirm == ManagerConfirm::None) return;
+
+        // A dedicated dialog overlay prevents background controls from
+        // competing visually with the decision the user must make.
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        SDL_SetRenderDrawColor(renderer, 6, 10, 17, 175);
+        SDL_RenderFillRect(renderer, &ManagerWindow);
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_NONE);
+
+        Fill(renderer, ConfirmWindow, 48, 57, 72);
+        Outline(renderer, ConfirmWindow, 255, 202, 96);
+        if (m_managerConfirmTitle)
+            m_managerConfirmTitle->RenderCentered(renderer, 640.0f, 291.0f);
+        if (m_managerConfirmLabel)
+            m_managerConfirmLabel->RenderCentered(renderer, 640.0f, 333.0f);
+        if (m_managerConfirmDetail)
+            m_managerConfirmDetail->RenderCentered(renderer, 640.0f, 369.0f);
+        Fill(renderer, ConfirmAccept, 122, 67, 54);
+        Outline(renderer, ConfirmAccept, 210, 137, 112);
+        Fill(renderer, ConfirmCancel, 60, 78, 98);
+        Outline(renderer, ConfirmCancel, 93, 114, 139);
+        if (m_managerYesText)
+            m_managerYesText->RenderCentered(renderer,
+                ConfirmAccept.x + ConfirmAccept.w / 2.0f,
+                ConfirmAccept.y + ConfirmAccept.h / 2.0f);
+        if (m_managerNoText)
+            m_managerNoText->RenderCentered(renderer,
+                ConfirmCancel.x + ConfirmCancel.w / 2.0f,
+                ConfirmCancel.y + ConfirmCancel.h / 2.0f);
     }
 
     void EditorScene::UpdateManagerConfirmation()
     {
         if (!m_renderer || m_regularFontPath.empty()) return;
-        std::string message;
+        std::string title;
+        std::string subject;
+        std::string detail;
         if (m_managerConfirm == ManagerConfirm::Delete)
         {
-            message = "Move " + ShortName(m_managerConfirmPath.filename().string(), 40) +
-                " to Trash?";
-            if (m_managerConfirmPath == m_editingPath && m_dirty)
-                message += " (Unsaved draft will be lost)";
+            title = "MOVE MAP TO TRASH?";
+            subject = ShortName(m_managerConfirmPath.filename().string(), 45);
+            detail = (m_managerConfirmPath == m_editingPath && m_dirty)
+                ? "The unsaved draft will also be discarded."
+                : "You can restore this file from Trash later.";
         }
         else if (m_managerConfirm == ManagerConfirm::DiscardNew)
-            message = "Discard unsaved edits and start a new map?";
+        {
+            title = "DISCARD UNSAVED CHANGES?";
+            subject = "Create a new blank map";
+            detail = "Changes to the current draft will be lost.";
+        }
         else if (m_managerConfirm == ManagerConfirm::DiscardLoad)
-            message = "Discard unsaved edits and open the selected map?";
+        {
+            title = "DISCARD UNSAVED CHANGES?";
+            subject = ShortName(m_managerConfirmPath.filename().string(), 45);
+            detail = "Open this map and replace the current draft.";
+        }
+        m_managerConfirmTitle = std::make_unique<Text>(
+            m_renderer, m_regularFontPath, 20.0f, title);
         m_managerConfirmLabel = std::make_unique<Text>(
-            m_renderer, m_regularFontPath, 17.0f, message);
+            m_renderer, m_regularFontPath, 17.0f, subject);
+        m_managerConfirmDetail = std::make_unique<Text>(
+            m_renderer, m_regularFontPath, 14.0f, detail);
         m_managerYesText = std::make_unique<Text>(
-            m_renderer, m_regularFontPath, 15.0f,
+            m_renderer, m_regularFontPath, 14.0f,
             m_managerConfirm == ManagerConfirm::Delete ? "MOVE TO TRASH" : "DISCARD");
         m_managerNoText = std::make_unique<Text>(
-            m_renderer, m_regularFontPath, 15.0f, "CANCEL");
+            m_renderer, m_regularFontPath, 14.0f, "CANCEL");
     }
 
 }
