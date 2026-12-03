@@ -1884,14 +1884,18 @@ namespace DreamBox
         Outline(renderer, ConfirmAccept, 210, 137, 112);
         Fill(renderer, ConfirmCancel, 60, 78, 98);
         Outline(renderer, ConfirmCancel, 93, 114, 139);
+        // RenderCentered() centers the text texture, but Montserrat's
+        // visible glyphs sit slightly low within those bounds. Apply the
+        // same small optical adjustment to both modal action labels.
+        constexpr float ModalButtonTextYOffset = -8.0f;
         if (m_managerYesText)
             m_managerYesText->RenderCentered(renderer,
                 ConfirmAccept.x + ConfirmAccept.w / 2.0f,
-                ConfirmAccept.y + ConfirmAccept.h / 2.0f);
+                ConfirmAccept.y + ConfirmAccept.h / 2.0f + ModalButtonTextYOffset);
         if (m_managerNoText)
             m_managerNoText->RenderCentered(renderer,
                 ConfirmCancel.x + ConfirmCancel.w / 2.0f,
-                ConfirmCancel.y + ConfirmCancel.h / 2.0f);
+                ConfirmCancel.y + ConfirmCancel.h / 2.0f + ModalButtonTextYOffset);
     }
 
     void EditorScene::UpdateManagerConfirmation()
