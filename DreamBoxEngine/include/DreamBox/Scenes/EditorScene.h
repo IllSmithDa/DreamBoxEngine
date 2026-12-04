@@ -5,6 +5,7 @@
 #include "DreamBox/Text.h"
 #include "DreamBox/EditorMapIO.h"
 #include "DreamBox/EditorHistory.h"
+#include "DreamBox/EditorSelection.h"
 #include "DreamBox/Texture.h"
 
 #include <SDL3/SDL_rect.h>
@@ -79,6 +80,12 @@ namespace DreamBox
         void EndPaintStroke();
         void UndoEdit();
         void RedoEdit();
+        void BeginSelection(const SDL_Point& cell);
+        void CopySelection(bool cut = false);
+        void EraseSelection();
+        void ActivatePaste();
+        void PasteAt(const SDL_Point& cell);
+        void CancelCanvasMode();
         void UpdateDirtyState();
         void DoFileAction(FileAction action);
         void RefreshFiles(const std::filesystem::path& preferred = {});
@@ -144,6 +151,17 @@ namespace DreamBox
 
         Map m_map{};
         EditorHistory m_history;
+
+        enum class CanvasMode { Paint, Select, Paste };
+        CanvasMode m_canvasMode = CanvasMode::Paint;
+        std::optional<EditorSelection::Region> m_selectionRegion;
+        std::optional<SDL_Point> m_selectionAnchor;
+        bool m_selectDragging = false;
+        EditorSelection::Clipboard m_clipboard;
+        std::unique_ptr<Button> m_selectButton;
+        std::unique_ptr<Button> m_pasteButton;
+        bool m_selectHovered = false;
+        bool m_pasteHovered = false;
         // Visual previews only; never creates/interacts with gameplay objects.
         std::unique_ptr<Texture> m_terrainTexture; // 32x16: floor, wall
         std::unique_ptr<Texture> m_chestTexture;   // 64x32: closed, open

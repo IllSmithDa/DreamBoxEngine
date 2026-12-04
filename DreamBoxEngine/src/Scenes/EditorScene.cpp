@@ -171,7 +171,7 @@ namespace DreamBox
             renderer, boldFont, 32.0f, "LEVEL EDITOR");
         m_helpText = std::make_unique<Text>(
             renderer, regularFont, 13.0f,
-            "DRAG: PAINT / ERASE     CTRL+Z: UNDO     CTRL+Y: REDO     ESC: EXIT EDITOR");
+            "V: SELECT / DRAG    CTRL+C/X: COPY / CUT    CTRL+V: PASTE    CTRL+Z/Y: UNDO / REDO    ESC: CANCEL / EXIT");
         m_sidebarTitle = std::make_unique<Text>(
             renderer, boldFont, 20.0f, "EDITOR TOOLS");
         m_sidebarHint = std::make_unique<Text>(
@@ -191,6 +191,14 @@ namespace DreamBox
             renderer,
             SDL_FRect{170.0f, 75.0f, 100.0f, 37.0f},
             regularFont, 15.0f, "REDO");
+
+        // Selection tools are separate from the object-painting palette.
+        m_selectButton = std::make_unique<Button>(
+            renderer, SDL_FRect{481.0f, 647.0f, 122.0f, 36.0f},
+            regularFont, 14.0f, "SELECT");
+        m_pasteButton = std::make_unique<Button>(
+            renderer, SDL_FRect{615.0f, 647.0f, 122.0f, 36.0f},
+            regularFont, 14.0f, "PASTE");
 
         m_backButton = std::make_unique<Button>(
             renderer,
@@ -370,6 +378,116 @@ namespace DreamBox
         }
     }
 
+    void EditorScene::BeginSelection(const SDL_Point& cell)
+    {
+        EndPaintStroke();
+        m_leftPainting = false;
+        m_rightErasing = false;
+        m_selectionAnchor = cell;
+        m_selectionRegion = EditorSelection::FromCorners(
+            cell.x, cell.y, cell.x, cell.y);
+        m_selectDragging = true;
+        m_selectedCell = cell;
+    }
+
+    void EditorScene::CopySelection(bool cut)
+    {
+        EndPaintStroke();
+        if (!m_selectionRegion)
+        {
+            SetStatus("Select a rectangle first (SELECT or V, then drag).");
+            return;
+        }
+
+        m_clipboard = EditorSelection::Copy(m_map, *m_selectionRegion);
+        if (m_clipboard.Empty())
+        {
+            SetStatus("Selection is empty.");
+            return;
+        }
+
+        if (cut)
+        {
+            m_history.BeginStroke(m_map);
+            const bool changed = EditorSelection::Clear(m_map, *m_selectionRegion);
+            EndPaintStroke();
+            if (changed)
+            {
+                UpdateDirtyState();
+                m_pendingDiscard = DiscardAction::None;
+            }
+        }
+
+        SetStatus(std::string(cut ? "Cut " : "Copied ") +
+            std::to_string(m_clipboard.width) + "x" +
+            std::to_string(m_clipboard.height) +
+            " tiles. Ctrl+V to paste.");
+    }
+
+    void EditorScene::EraseSelection()
+    {
+        if (!m_selectionRegion) return;
+        EndPaintStroke();
+        m_history.BeginStroke(m_map);
+        const bool changed = EditorSelection::Clear(m_map, *m_selectionRegion);
+        EndPaintStroke();
+        if (changed)
+        {
+            UpdateDirtyState();
+            m_pendingDiscard = DiscardAction::None;
+        }
+        SetStatus(changed ? "Selection cleared. Ctrl+Z to undo."
+                          : "Selection is already empty.");
+    }
+
+    void EditorScene::ActivatePaste()
+    {
+        EndPaintStroke();
+        m_leftPainting = false;
+        m_rightErasing = false;
+        m_selectDragging = false;
+        m_selectionAnchor.reset();
+        if (m_clipboard.Empty())
+        {
+            SetStatus("Nothing copied. Select a rectangle and press Ctrl+C.");
+            return;
+        }
+        m_canvasMode = CanvasMode::Paste;
+        SetStatus("Paste: click a grid cell for the top-left corner. Esc cancels.");
+    }
+
+    void EditorScene::PasteAt(const SDL_Point& cell)
+    {
+        if (m_clipboard.Empty()) return;
+        EndPaintStroke();
+        m_history.BeginStroke(m_map);
+        const bool changed = EditorSelection::Paste(
+            m_map, m_clipboard, cell.x, cell.y);
+        EndPaintStroke();
+        if (changed)
+        {
+            UpdateDirtyState();
+            m_pendingDiscard = DiscardAction::None;
+            SetStatus("Region pasted. Ctrl+Z undoes this paste; click to paste again.");
+        }
+        else
+        {
+            SetStatus("Paste made no changes to this region.");
+        }
+        m_selectedCell = cell;
+    }
+
+    void EditorScene::CancelCanvasMode()
+    {
+        m_canvasMode = CanvasMode::Paint;
+        m_selectDragging = false;
+        m_selectionAnchor.reset();
+        m_selectionRegion.reset();
+        m_leftPainting = false;
+        m_rightErasing = false;
+        SetStatus("Selection/paste canceled; painting tools active.");
+    }
+
     void EditorScene::UndoEdit()
     {
         EndPaintStroke();
@@ -494,6 +612,39 @@ namespace DreamBox
             RedoEdit();
             return SceneRequest::None;
         }
+        if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_C))
+        {
+            CopySelection();
+            return SceneRequest::None;
+        }
+        if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_X))
+        {
+            CopySelection(true);
+            return SceneRequest::None;
+        }
+        if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_V))
+        {
+            ActivatePaste();
+            return SceneRequest::None;
+        }
+        if (input.IsKeyPressed(SDL_SCANCODE_DELETE))
+        {
+            EraseSelection();
+            return SceneRequest::None;
+        }
+        if (!controlHeld && input.IsKeyPressed(SDL_SCANCODE_V))
+        {
+            EndPaintStroke();
+            if (m_canvasMode == CanvasMode::Select)
+                CancelCanvasMode();
+            else
+            {
+                m_canvasMode = CanvasMode::Select;
+                m_selectionRegion.reset();
+                SetStatus("Select mode: drag on the map to choose a rectangle.");
+            }
+            return SceneRequest::None;
+        }
 
         if (input.IsKeyPressed(SDL_SCANCODE_F5))
         {
@@ -505,6 +656,11 @@ namespace DreamBox
         if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE))
         {
             EndPaintStroke();
+            if (m_canvasMode != CanvasMode::Paint || m_selectionRegion)
+            {
+                CancelCanvasMode();
+                return SceneRequest::None;
+            }
             if (AllowDiscard(DiscardAction::Back))
             {
                 return SceneRequest::MainMenu;
@@ -524,6 +680,9 @@ namespace DreamBox
             if (input.IsKeyPressed(shortcuts[i]))
             {
                 m_activeTool = i;
+                m_canvasMode = CanvasMode::Paint;
+                m_selectDragging = false;
+                m_selectionRegion.reset();
                 SDL_Log("EditorScene: selected tool %s", Palette[i].label);
             }
         }
@@ -534,6 +693,10 @@ namespace DreamBox
             m_undoButton->Contains(mouseX, mouseY);
         m_redoHovered = m_redoButton &&
             m_redoButton->Contains(mouseX, mouseY);
+        m_selectHovered = m_selectButton &&
+            m_selectButton->Contains(mouseX, mouseY);
+        m_pasteHovered = m_pasteButton &&
+            m_pasteButton->Contains(mouseX, mouseY);
         m_backHovered = m_backButton &&
             m_backButton->Contains(mouseX, mouseY);
         m_playtestHovered = m_playtestButton &&
@@ -576,6 +739,25 @@ namespace DreamBox
         {
             m_rightErasing = false;
         }
+        if (m_selectDragging)
+        {
+            if (leftDown && m_hoveredCell && m_selectionAnchor)
+            {
+                m_selectionRegion = EditorSelection::FromCorners(
+                    m_selectionAnchor->x, m_selectionAnchor->y,
+                    m_hoveredCell->x, m_hoveredCell->y);
+            }
+            else if (!leftDown)
+            {
+                m_selectDragging = false;
+                m_selectionAnchor.reset();
+                if (m_selectionRegion)
+                    SetStatus("Selected " +
+                        std::to_string(m_selectionRegion->width) + "x" +
+                        std::to_string(m_selectionRegion->height) +
+                        " cells. Ctrl+C copies; Ctrl+X cuts; Delete erases.");
+            }
+        }
 
         if (input.WasLeftMousePressed())
         {
@@ -590,6 +772,25 @@ namespace DreamBox
             if (m_redoButton && m_redoButton->Contains(clickX, clickY))
             {
                 RedoEdit();
+                m_wasRightDown = rightDown;
+                return SceneRequest::None;
+            }
+            if (m_selectButton && m_selectButton->Contains(clickX, clickY))
+            {
+                EndPaintStroke();
+                if (m_canvasMode == CanvasMode::Select) CancelCanvasMode();
+                else
+                {
+                    m_canvasMode = CanvasMode::Select;
+                    m_selectionRegion.reset();
+                    SetStatus("Select mode: drag on the map to choose a rectangle.");
+                }
+                m_wasRightDown = rightDown;
+                return SceneRequest::None;
+            }
+            if (m_pasteButton && m_pasteButton->Contains(clickX, clickY))
+            {
+                ActivatePaste();
                 m_wasRightDown = rightDown;
                 return SceneRequest::None;
             }
@@ -632,6 +833,9 @@ namespace DreamBox
             if (paletteIndex >= 0)
             {
                 m_activeTool = paletteIndex;
+                m_canvasMode = CanvasMode::Paint;
+                m_selectDragging = false;
+                m_selectionRegion.reset();
                 m_pendingDiscard = DiscardAction::None;
                 m_leftPainting = false;  // Dragging off the palette won't paint.
                 SDL_Log("EditorScene: selected tool %s", Palette[paletteIndex].label);
@@ -641,12 +845,25 @@ namespace DreamBox
                 SDL_Point cell{};
                 if (CellAt(clickX, clickY, cell))
                 {
-                    m_leftPainting = true;
-                    PaintCell(cell, Palette[m_activeTool].marker);
+                    if (m_canvasMode == CanvasMode::Select)
+                        BeginSelection(cell);
+                    else if (m_canvasMode == CanvasMode::Paste)
+                        PasteAt(cell);
+                    else
+                    {
+                        m_leftPainting = true;
+                        PaintCell(cell, Palette[m_activeTool].marker);
+                    }
                 }
             }
         }
 
+        if (rightPressed && m_canvasMode != CanvasMode::Paint)
+        {
+            CancelCanvasMode();
+            m_wasRightDown = rightDown;
+            return SceneRequest::None;
+        }
         if (rightPressed)
         {
             SDL_Point cell{};
@@ -659,11 +876,20 @@ namespace DreamBox
 
         // Continue painting while dragging across the grid. PaintCell avoids
         // repeated logging for an unchanged cell.
-        if (leftDown && m_leftPainting && m_hoveredCell)
+        if (leftDown && m_canvasMode == CanvasMode::Select &&
+            m_selectDragging && m_hoveredCell && m_selectionAnchor)
+        {
+            m_selectionRegion = EditorSelection::FromCorners(
+                m_selectionAnchor->x, m_selectionAnchor->y,
+                m_hoveredCell->x, m_hoveredCell->y);
+        }
+        if (leftDown && m_canvasMode == CanvasMode::Paint &&
+            m_leftPainting && m_hoveredCell)
         {
             PaintCell(*m_hoveredCell, Palette[m_activeTool].marker);
         }
-        if (rightDown && m_rightErasing && m_hoveredCell)
+        if (rightDown && m_canvasMode == CanvasMode::Paint &&
+            m_rightErasing && m_hoveredCell)
         {
             PaintCell(*m_hoveredCell, '.');
         }
@@ -785,6 +1011,10 @@ namespace DreamBox
         m_map = EditorMapIO::Blank();
         m_history.Reset(m_map);
         m_selectedCell.reset();
+        m_canvasMode = CanvasMode::Paint;
+        m_selectionRegion.reset();
+        m_selectionAnchor.reset();
+        m_selectDragging = false;
         m_editingPath.clear();
         m_editingBundled = false;
         m_dirty = false;
@@ -845,6 +1075,10 @@ namespace DreamBox
         m_editingBundled = entry.bundled;
         m_dirty = false;
         m_selectedCell.reset();
+        m_canvasMode = CanvasMode::Paint;
+        m_selectionRegion.reset();
+        m_selectionAnchor.reset();
+        m_selectDragging = false;
         m_pendingDiscard = DiscardAction::None;
         UpdateFileLabels();
         SetStatus("Loaded " + entry.name +
@@ -1237,7 +1471,49 @@ namespace DreamBox
                 OriginX + Columns * CellSize, y);
         }
 
-        if (m_selectedCell)
+        // Rectangular selection and paste target overlays. These are
+        // purely visual; the grid changes only when the user pastes.
+        if (m_selectionRegion && m_canvasMode != CanvasMode::Paste)
+        {
+            const auto& region = *m_selectionRegion;
+            const SDL_FRect selectionBounds{
+                OriginX + region.x * CellSize,
+                OriginY + region.y * CellSize,
+                region.width * CellSize,
+                region.height * CellSize
+            };
+            SDL_BlendMode oldBlend = SDL_BLENDMODE_NONE;
+            SDL_GetRenderDrawBlendMode(renderer, &oldBlend);
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, 75, 178, 230, 55);
+            SDL_RenderFillRect(renderer, &selectionBounds);
+            SDL_SetRenderDrawBlendMode(renderer, oldBlend);
+            Outline(renderer, selectionBounds, 106, 210, 255);
+        }
+        if (m_canvasMode == CanvasMode::Paste && m_hoveredCell &&
+            !m_clipboard.Empty())
+        {
+            const int visibleCols = std::min(m_clipboard.width,
+                Columns - m_hoveredCell->x);
+            const int visibleRows = std::min(m_clipboard.height,
+                Rows - m_hoveredCell->y);
+            const SDL_FRect preview{
+                OriginX + m_hoveredCell->x * CellSize,
+                OriginY + m_hoveredCell->y * CellSize,
+                visibleCols * CellSize,
+                visibleRows * CellSize
+            };
+            SDL_BlendMode oldBlend = SDL_BLENDMODE_NONE;
+            SDL_GetRenderDrawBlendMode(renderer, &oldBlend);
+            SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            SDL_SetRenderDrawColor(renderer, 255, 211, 96, 62);
+            SDL_RenderFillRect(renderer, &preview);
+            SDL_SetRenderDrawBlendMode(renderer, oldBlend);
+            Outline(renderer, preview, 255, 211, 96);
+        }
+
+        if (m_selectedCell && m_canvasMode == CanvasMode::Paint &&
+            !m_selectionRegion)
         {
             const SDL_FRect selection{
                 OriginX + m_selectedCell->x * CellSize + 1.0f,
@@ -1323,6 +1599,16 @@ namespace DreamBox
         if (m_redoButton)
         {
             m_redoButton->Render(renderer, false, m_redoHovered);
+        }
+        if (m_selectButton)
+        {
+            m_selectButton->Render(renderer,
+                m_canvasMode == CanvasMode::Select, m_selectHovered);
+        }
+        if (m_pasteButton)
+        {
+            m_pasteButton->Render(renderer,
+                m_canvasMode == CanvasMode::Paste, m_pasteHovered);
         }
         if (m_backButton)
         {
