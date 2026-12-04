@@ -86,6 +86,8 @@ namespace DreamBox
         void ActivatePaste();
         void PasteAt(const SDL_Point& cell);
         void CancelCanvasMode();
+        void RefreshModeHint();
+        bool CanEditSelection() const;
         void UpdateDirtyState();
         void DoFileAction(FileAction action);
         void RefreshFiles(const std::filesystem::path& preferred = {});
@@ -158,10 +160,19 @@ namespace DreamBox
         std::optional<SDL_Point> m_selectionAnchor;
         bool m_selectDragging = false;
         EditorSelection::Clipboard m_clipboard;
+        std::unique_ptr<Button> m_paintButton;
         std::unique_ptr<Button> m_selectButton;
         std::unique_ptr<Button> m_pasteButton;
+        std::unique_ptr<Button> m_copyButton;
+        std::unique_ptr<Button> m_cutButton;
+        std::unique_ptr<Button> m_clearButton;
+        bool m_paintHovered = false;
         bool m_selectHovered = false;
         bool m_pasteHovered = false;
+        bool m_copyHovered = false;
+        bool m_cutHovered = false;
+        bool m_clearHovered = false;
+        std::string m_modeHintCache;
         // Visual previews only; never creates/interacts with gameplay objects.
         std::unique_ptr<Texture> m_terrainTexture; // 32x16: floor, wall
         std::unique_ptr<Texture> m_chestTexture;   // 64x32: closed, open
