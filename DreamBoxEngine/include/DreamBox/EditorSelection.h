@@ -1,9 +1,10 @@
-#pragma once
+    #pragma once
 
 #include "DreamBox/EditorMapIO.h"
 
 #include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace DreamBox
@@ -66,6 +67,36 @@ namespace DreamBox
 
         // The editor permits erasing a spawn temporarily; Save and Play Test
         // already require exactly one spawn. Cut and Delete use this helper.
+        // Move one entire selection without clipping. Copy first so source
+        // and destination may overlap. No changes occur for an invalid drop.
+        // Uses Paste's existing single-spawn preservation rule.
+        static bool Move(Grid& grid, const Region& source, int destX, int destY)
+        {
+            if (source.width <= 0 || source.height <= 0 ||
+                source.x < 0 || source.y < 0 ||
+                source.x + source.width > GridWidth ||
+                source.y + source.height > GridHeight ||
+                destX < 0 || destY < 0 ||
+                destX + source.width > GridWidth ||
+                destY + source.height > GridHeight ||
+                (destX == source.x && destY == source.y))
+            {
+                return false;
+            }
+
+            const Grid before = grid;
+            const Clipboard pickedUp = Copy(before, source);
+            if (pickedUp.Empty()) return false;
+
+            Grid next = before;
+            Clear(next, source);
+            Paste(next, pickedUp, destX, destY);
+            if (next == before) return false;
+
+            grid = std::move(next);
+            return true;
+        }
+
         static bool Clear(Grid& grid, const Region& region)
         {
             bool changed = false;

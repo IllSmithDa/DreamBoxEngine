@@ -81,6 +81,10 @@ namespace DreamBox
         void UndoEdit();
         void RedoEdit();
         void BeginSelection(const SDL_Point& cell);
+        void BeginMoveSelection(const SDL_Point& cell);
+        void UpdateMoveSelection();
+        void FinishMoveSelection();
+        void CancelMoveSelection();
         void CopySelection(bool cut = false);
         void EraseSelection();
         void ActivatePaste();
@@ -88,6 +92,13 @@ namespace DreamBox
         void EnterSelectMode();
         void RefreshModeHint();
         void RenderPastePreview(SDL_Renderer* renderer) const;
+        void RenderMovePreview(SDL_Renderer* renderer) const;
+        void RenderClipboardGhost(
+            SDL_Renderer* renderer,
+            const EditorSelection::Clipboard& clipboard,
+            const SDL_Point& cell,
+            bool isMove
+        ) const;
         void PasteAt(const SDL_Point& cell);
         void CancelCanvasMode();
         void UpdateDirtyState();
@@ -161,6 +172,14 @@ namespace DreamBox
         std::optional<EditorSelection::Region> m_selectionRegion;
         std::optional<SDL_Point> m_selectionAnchor;
         bool m_selectDragging = false;
+        // Drag-to-move activates only when dragging INSIDE an existing
+        // selection in Select mode. The grid isn't changed until release.
+        bool m_moveDragging = false;
+        bool m_moveTargetValid = false;
+        EditorSelection::Region m_moveSource{};
+        SDL_Point m_moveGrabOffset{};
+        SDL_Point m_moveDestination{};
+        EditorSelection::Clipboard m_moveContents;
         EditorSelection::Clipboard m_clipboard;
         std::unique_ptr<Button> m_paintButton;
         std::unique_ptr<Button> m_selectButton;
