@@ -27,7 +27,7 @@ namespace DreamBox
     {
     public:
         explicit EditorScene(SDL_Renderer* renderer);
-        ~EditorScene() override = default;
+        ~EditorScene() override;
 
         SceneRequest Update(
             const Input& input,
@@ -84,10 +84,12 @@ namespace DreamBox
         void CopySelection(bool cut = false);
         void EraseSelection();
         void ActivatePaste();
+        void EnterPaintMode();
+        void EnterSelectMode();
+        void RefreshModeHint();
+        void RenderPastePreview(SDL_Renderer* renderer) const;
         void PasteAt(const SDL_Point& cell);
         void CancelCanvasMode();
-        void RefreshModeHint();
-        bool CanEditSelection() const;
         void UpdateDirtyState();
         void DoFileAction(FileAction action);
         void RefreshFiles(const std::filesystem::path& preferred = {});
@@ -163,16 +165,19 @@ namespace DreamBox
         std::unique_ptr<Button> m_paintButton;
         std::unique_ptr<Button> m_selectButton;
         std::unique_ptr<Button> m_pasteButton;
-        std::unique_ptr<Button> m_copyButton;
-        std::unique_ptr<Button> m_cutButton;
-        std::unique_ptr<Button> m_clearButton;
         bool m_paintHovered = false;
         bool m_selectHovered = false;
         bool m_pasteHovered = false;
-        bool m_copyHovered = false;
-        bool m_cutHovered = false;
-        bool m_clearHovered = false;
-        std::string m_modeHintCache;
+
+        enum class SelectionAction : int { Copy, Cut, Clear, Count };
+        static constexpr int SelectionActionCount =
+            static_cast<int>(SelectionAction::Count);
+        std::array<std::unique_ptr<Button>, SelectionActionCount> m_selectionButtons;
+        std::array<bool, SelectionActionCount> m_selectionHovered{};
+
+        // A reusable render-target texture for translucent clipboard previews.
+        // The SDL renderer owns the underlying GPU resource until destroyed.
+        SDL_Texture* m_pastePreviewTarget = nullptr;
         // Visual previews only; never creates/interacts with gameplay objects.
         std::unique_ptr<Texture> m_terrainTexture; // 32x16: floor, wall
         std::unique_ptr<Texture> m_chestTexture;   // 64x32: closed, open
