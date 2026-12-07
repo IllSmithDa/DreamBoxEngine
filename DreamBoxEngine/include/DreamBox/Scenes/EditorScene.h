@@ -7,6 +7,7 @@
 #include "DreamBox/EditorHistory.h"
 #include "DreamBox/EditorSelection.h"
 #include "DreamBox/Texture.h"
+#include "DreamBox/EditorObjectPalette.h"
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
@@ -42,7 +43,6 @@ namespace DreamBox
     private:
         static constexpr int Columns = 32;
         static constexpr int Rows = 18;
-        static constexpr int PaletteCount = 8;
         static constexpr float CellSize = 28.0f;
         static constexpr float OriginX = 60.0f;
         static constexpr float OriginY = 132.0f;
@@ -73,8 +73,8 @@ namespace DreamBox
         };
 
         bool CellAt(float x, float y, SDL_Point& outCell) const;
-        int PaletteAt(float x, float y) const;
-        SDL_FRect PaletteBounds(int index) const;
+        char ActiveToolMarker() const;
+        std::string ActiveToolName() const;
 
         void PaintCell(const SDL_Point& cell, char marker);
         void EndPaintStroke();
@@ -91,6 +91,7 @@ namespace DreamBox
         void EraseSelection();
         void RotateSelection(bool clockwise);
         void ActivatePaste();
+        void OpenObjectBrowser();
         void EnterPaintMode();
         void EnterSelectMode();
         void RefreshModeHint();
@@ -246,7 +247,6 @@ namespace DreamBox
         int m_activeTool = 0;  // Floor by default.
         std::optional<SDL_Point> m_hoveredCell;
         std::optional<SDL_Point> m_selectedCell;
-        int m_hoveredTool = -1;
         bool m_backHovered = false;
 
         bool m_leftPainting = false;
@@ -256,8 +256,7 @@ namespace DreamBox
         std::unique_ptr<Text> m_titleText;
         std::unique_ptr<Text> m_helpText;
         std::unique_ptr<Text> m_sidebarTitle;
-        std::unique_ptr<Text> m_sidebarHint;
-        std::array<std::unique_ptr<Text>, PaletteCount> m_paletteLabels;
+        std::unique_ptr<EditorObjectPalette> m_objectPalette;
         std::unique_ptr<Button> m_undoButton;
         std::unique_ptr<Button> m_redoButton;
         bool m_undoHovered = false;

@@ -90,6 +90,7 @@ add_executable(
     src/Wall.cpp
     src/Collision.cpp
     src/EditorMapIO.cpp
+    src/EditorObjectPalette.cpp
     src/Text.cpp
     src/Button.cpp
     src/Texture.cpp
@@ -131,6 +132,7 @@ add_executable(
     include/DreamBox/Collision.h
     include/DreamBox/Scene.h
     include/DreamBox/EditorMapIO.h
+    include/DreamBox/EditorObjectPalette.h
     include/DreamBox/Text.h
     include/DreamBox/Button.h
     include/DreamBox/Texture.h

@@ -1,0 +1,544 @@
+#include "DreamBox/EditorObjectPalette.h"
+
+#include "DreamBox/Input.h"
+#include "DreamBox/Text.h"
+
+#include <SDL3/SDL_keyboard.h>
+#include <SDL3/SDL_scancode.h>
+
+#include <algorithm>
+#include <array>
+#include <cctype>
+#include <string>
+#include <unordered_set>
+#include <utility>
+
+namespace DreamBox
+{
+    namespace
+    {
+        constexpr SDL_FRect BrowserWindow{155.0f, 91.0f, 970.0f, 539.0f};
+        constexpr SDL_FRect SidebarBrowse{1005.0f, 475.0f, 200.0f, 49.0f};
+        constexpr SDL_FRect SearchField{200.0f, 156.0f, 880.0f, 43.0f};
+        constexpr SDL_FRect PrevButton{746.0f, 574.0f, 90.0f, 36.0f};
+        constexpr SDL_FRect NextButton{849.0f, 574.0f, 90.0f, 36.0f};
+        constexpr SDL_FRect CloseButton{972.0f, 574.0f, 120.0f, 36.0f};
+        constexpr SDL_FRect CategoryPrev{806.0f, 211.0f, 99.0f, 34.0f};
+        constexpr SDL_FRect CategoryNext{914.0f, 211.0f, 99.0f, 34.0f};
+        constexpr std::array<SDL_FRect, 4> TabBounds{{
+            {200.0f, 211.0f, 132.0f, 34.0f},
+            {343.0f, 211.0f, 132.0f, 34.0f},
+            {486.0f, 211.0f, 162.0f, 34.0f},
+            {659.0f, 211.0f, 132.0f, 34.0f}
+        }};
+
+        std::string Lowercase(std::string str)
+        {
+            std::transform(str.begin(), str.end(), str.begin(),
+                [](unsigned char ch) { return static_cast<char>(std::tolower(ch)); });
+            return str;
+        }
+        std::string Shorten(const std::string& text, std::size_t max)
+        {
+            if (text.size() <= max) return text;
+            return text.substr(0, max - 3) + "...";
+        }
+        // The existing EditorMapIO/Tilemap serialization is character-based.
+        // Additional object types remain browse-only until that format and
+        // gameplay support their IDs. Never write arbitrary new markers.
+        bool IsSupportedTileMarker(char marker)
+        {
+            switch (marker)
+            {
+            case '.': case '#': case 'P': case 'C':
+            case 'D': case 'G': case 'E': case 'X':
+                return true;
+            default:
+                return false;
+            }
+        }
+    }
+
+    EditorObjectPalette::EditorObjectPalette(SDL_Renderer* renderer,
+        const std::string& regularFont, const std::string& boldFont)
+        : m_renderer(renderer), m_regularFont(regularFont), m_boldFont(boldFont)
+    {
+        SetEntries({
+            {"floor", "Floor", "TERRAIN", '.', {61, 83, 100, 255}, "ground tile", 1},
+            {"wall", "Wall", "TERRAIN", '#', {145, 162, 179, 255}, "solid masonry", 2},
+            {"spawn", "Player Spawn", "MARKERS", 'P', {235, 174, 132, 255}, "player start", 3},
+            {"chest", "Treasure Chest", "OBJECTS", 'C', {165, 101, 44, 255}, "loot container", 4},
+            {"door", "Wooden Door", "OBJECTS", 'D', {121, 142, 168, 255}, "entrance interaction", 5},
+            {"gold", "Gold Pile", "OBJECTS", 'G', {237, 186, 37, 255}, "coins treasure", 6},
+            {"exit", "Level Exit", "MARKERS", 'E', {87, 200, 196, 255}, "portal transition", 7},
+            {"erase", "Eraser", "TERRAIN", 'X', {113, 125, 142, 255}, "remove clear", 8}
+        });
+        m_sidebarHint = MakeText("SEARCH | CATEGORIES | PAGES", 12.0f);
+        m_sidebarButton = MakeText("BROWSE OBJECTS", 16.0f, true);
+        m_dialogTitle = MakeText("OBJECT LIBRARY", 25.0f, true);
+        m_footerHint = MakeText("TYPE TO SEARCH  |  ENTER TO SELECT  |  ESC TO CLOSE", 11.5f);
+        m_emptyLabel = MakeText("No matching objects", 18.0f);
+        m_prevLabel = MakeText("PREV", 13.0f);
+        m_nextLabel = MakeText("NEXT", 13.0f);
+        m_closeLabel = MakeText("CLOSE", 13.0f);
+        m_categoryPrevLabel = MakeText("< CATS", 12.0f);
+        m_categoryNextLabel = MakeText("CATS >", 12.0f);
+        RefreshVisibleLabels();
+    }
+
+    EditorObjectPalette::~EditorObjectPalette() = default;
+
+    std::unique_ptr<Text> EditorObjectPalette::MakeText(
+        const std::string& value, float size, bool bold) const
+    {
+        if (!m_renderer) return nullptr;
+        const std::string& font = bold ? m_boldFont : m_regularFont;
+        if (font.empty()) return nullptr;
+        return std::make_unique<Text>(m_renderer, font, size, value);
+    }
+
+    void EditorObjectPalette::SetEntries(std::vector<Entry> entries)
+    {
+        const std::string priorId = Current() ? Current()->id : "";
+        m_entries = std::move(entries);
+        m_activeIndex = -1;
+        for (std::size_t i = 0; i < m_entries.size(); ++i)
+            if (m_entries[i].id == priorId && IsSupportedTileMarker(m_entries[i].tileMarker))
+            {
+                m_activeIndex = static_cast<int>(i);
+                break;
+            }
+        m_categories.clear();
+        std::unordered_set<std::string> seenCategories;
+        for (const Entry& e : m_entries)
+            if (!e.category.empty() && seenCategories.insert(e.category).second)
+                m_categories.push_back(e.category);
+        m_filterCategory = "ALL";
+        m_categoryPage = 0;
+        m_page = 0;
+        if (m_activeIndex < 0)
+        {
+            m_activeIndex = -1;
+            for (std::size_t i = 0; i < m_entries.size(); ++i)
+                if (IsSupportedTileMarker(m_entries[i].tileMarker))
+                {
+                    m_activeIndex = static_cast<int>(i);
+                    break;
+                }
+        }
+        RefreshMatches();
+    }
+
+    const EditorObjectPalette::Entry* EditorObjectPalette::Get(int index) const
+    {
+        if (index < 0 || static_cast<std::size_t>(index) >= m_entries.size())
+            return nullptr;
+        return &m_entries[static_cast<std::size_t>(index)];
+    }
+
+    int EditorObjectPalette::ShortcutIndex(int number) const
+    {
+        for (std::size_t i = 0; i < m_entries.size(); ++i)
+            if (m_entries[i].hotkey == number && IsSupportedTileMarker(m_entries[i].tileMarker))
+                return static_cast<int>(i);
+        return -1;
+    }
+
+    void EditorObjectPalette::SetActive(int index)
+    {
+        if (const Entry* entry = Get(index); entry && IsSupportedTileMarker(entry->tileMarker))
+        {
+            m_activeIndex = index;
+            m_sidebarName = MakeText(Shorten(entry->name, 22), 16.0f, true);
+            m_sidebarCategory = MakeText(entry->category, 13.0f);
+        }
+    }
+
+    bool EditorObjectPalette::Contains(const SDL_FRect& r, float x, float y)
+    {
+        return x >= r.x && y >= r.y && x < r.x + r.w && y < r.y + r.h;
+    }
+
+    void EditorObjectPalette::Fill(SDL_Renderer* renderer,
+        const SDL_FRect& bounds, Uint8 r, Uint8 g, Uint8 b, Uint8 a)
+    {
+        SDL_SetRenderDrawColor(renderer, r, g, b, a);
+        SDL_RenderFillRect(renderer, &bounds);
+    }
+
+    void EditorObjectPalette::Outline(SDL_Renderer* renderer,
+        const SDL_FRect& bounds, Uint8 r, Uint8 g, Uint8 b)
+    {
+        SDL_SetRenderDrawColor(renderer, r, g, b, 255);
+        SDL_RenderRect(renderer, &bounds);
+    }
+
+    std::size_t EditorObjectPalette::CategoryPageCount() const
+    {
+        return std::max<std::size_t>(1, (m_categories.size() + 2) / 3);
+    }
+
+    std::string EditorObjectPalette::CategoryForTab(std::size_t index) const
+    {
+        if (index == 0) return "ALL";
+        const std::size_t categoryIndex = m_categoryPage * 3 + index - 1;
+        if (categoryIndex >= m_categories.size()) return {};
+        return m_categories[categoryIndex];
+    }
+
+    void EditorObjectPalette::ChangeCategoryPage(int offset)
+    {
+        const int last = static_cast<int>(CategoryPageCount()) - 1;
+        const std::size_t next = static_cast<std::size_t>(std::clamp(
+            static_cast<int>(m_categoryPage) + offset, 0, last));
+        if (next == m_categoryPage) return;
+        m_categoryPage = next;
+        RefreshVisibleLabels();
+    }
+
+    void EditorObjectPalette::RefreshMatches()
+    {
+        m_matches.clear();
+        const std::string needle = Lowercase(m_search);
+        for (std::size_t i = 0; i < m_entries.size(); ++i)
+        {
+            const Entry& entry = m_entries[i];
+            if (m_filterCategory != "ALL" && entry.category != m_filterCategory)
+                continue;
+            if (!needle.empty())
+            {
+                const std::string haystack = Lowercase(entry.name + " " +
+                    entry.id + " " + entry.category + " " + entry.keywords);
+                if (haystack.find(needle) == std::string::npos) continue;
+            }
+            m_matches.push_back(i);
+        }
+        if (m_page >= PageCount()) m_page = PageCount() - 1;
+        m_keyboardSlot = 0;
+        RefreshVisibleLabels();
+    }
+
+    std::size_t EditorObjectPalette::PageCount() const
+    {
+        return std::max<std::size_t>(1,
+            (m_matches.size() + PageSize - 1) / PageSize);
+    }
+
+    void EditorObjectPalette::RefreshVisibleLabels()
+    {
+        const Entry* selected = Current();
+        m_sidebarName = MakeText(selected ? Shorten(selected->name, 22) : "NONE", 16.0f, true);
+        m_sidebarCategory = MakeText(selected ? selected->category : "", 13.0f);
+        m_searchLabel = MakeText(m_search.empty()
+            ? "SEARCH: TYPE NAME OR TAGS" : "SEARCH: " + Shorten(m_search, 54), 15.0f);
+        m_countLabel = MakeText(std::to_string(m_matches.size()) +
+            " RESULTS     PAGE " + std::to_string(m_page + 1) +
+            " / " + std::to_string(PageCount()), 13.0f);
+        for (std::size_t i = 0; i < TabBounds.size(); ++i)
+            m_filterLabels[i] = MakeText(Shorten(CategoryForTab(i), 16), 11.5f);
+        const std::size_t start = m_page * PageSize;
+        for (std::size_t slot = 0; slot < PageSize; ++slot)
+        {
+            const std::size_t foundIndex = start + slot;
+            m_cardLabels[slot].reset();
+            m_cardCategoryLabels[slot].reset();
+            if (foundIndex >= m_matches.size()) continue;
+            const Entry& e = m_entries[m_matches[foundIndex]];
+            m_cardLabels[slot] = MakeText(Shorten(e.name, 18), 13.0f, true);
+            m_cardCategoryLabels[slot] = MakeText(
+                !IsSupportedTileMarker(e.tileMarker) ? "NOT PLACEABLE" : Shorten(e.category, 16), 10.5f);
+        }
+    }
+
+    void EditorObjectPalette::SetFilter(const std::string& category)
+    {
+        m_filterCategory = category;
+        m_page = 0;
+        RefreshMatches();
+    }
+
+    void EditorObjectPalette::ChangePage(int offset)
+    {
+        const int last = static_cast<int>(PageCount() - 1);
+        const std::size_t newPage = static_cast<std::size_t>(std::clamp(
+            static_cast<int>(m_page) + offset, 0, last));
+        if (newPage == m_page) return;
+        m_page = newPage;
+        m_keyboardSlot = 0;
+        RefreshVisibleLabels();
+    }
+
+    bool EditorObjectPalette::SidebarButtonContains(float x, float y) const
+    {
+        return Contains(SidebarBrowse, x, y);
+    }
+
+    void EditorObjectPalette::Open()
+    {
+        m_open = true;
+        m_search.clear();
+        m_filterCategory = "ALL";
+        m_categoryPage = 0;
+        m_page = 0;
+        RefreshMatches();
+        if (m_activeIndex >= 0)
+        {
+            for (std::size_t i = 0; i < m_matches.size(); ++i)
+            {
+                if (m_matches[i] == static_cast<std::size_t>(m_activeIndex))
+                {
+                    m_page = i / PageSize;
+                    m_keyboardSlot = i % PageSize;
+                    RefreshVisibleLabels();
+                    break;
+                }
+            }
+        }
+    }
+
+    void EditorObjectPalette::Close()
+    {
+        m_open = false;
+    }
+
+    SDL_FRect EditorObjectPalette::CardRect(std::size_t slot) const
+    {
+        return SDL_FRect{
+            200.0f + static_cast<float>(slot % CardColumns) * 222.0f,
+            258.0f + static_cast<float>(slot / CardColumns) * 100.0f,
+            211.0f, 91.0f
+        };
+    }
+
+    std::optional<int> EditorObjectPalette::ChooseCard(std::size_t slot)
+    {
+        const std::size_t index = m_page * PageSize + slot;
+        if (index >= m_matches.size()) return std::nullopt;
+        const int chosen = static_cast<int>(m_matches[index]);
+        const Entry* entry = Get(chosen);
+        if (!entry || !IsSupportedTileMarker(entry->tileMarker)) return std::nullopt;
+        SetActive(chosen);
+        Close();
+        return chosen;
+    }
+
+    std::optional<int> EditorObjectPalette::HandleClick(float x, float y)
+    {
+        if (Contains(CloseButton, x, y)) { Close(); return std::nullopt; }
+        if (Contains(PrevButton, x, y)) { ChangePage(-1); return std::nullopt; }
+        if (Contains(NextButton, x, y)) { ChangePage(1); return std::nullopt; }
+        if (Contains(CategoryPrev, x, y))
+        {
+            ChangeCategoryPage(-1);
+            return std::nullopt;
+        }
+        if (Contains(CategoryNext, x, y))
+        {
+            ChangeCategoryPage(1);
+            return std::nullopt;
+        }
+        for (std::size_t i = 0; i < TabBounds.size(); ++i)
+            if (Contains(TabBounds[i], x, y))
+            {
+                const std::string category = CategoryForTab(i);
+                if (!category.empty()) SetFilter(category);
+                return std::nullopt;
+            }
+        for (std::size_t i = 0; i < PageSize; ++i)
+            if (Contains(CardRect(i), x, y)) return ChooseCard(i);
+        return std::nullopt;
+    }
+
+    void EditorObjectPalette::HandleSearchKeys(const Input& input)
+    {
+        if ((SDL_GetModState() & SDL_KMOD_CTRL) != 0) return;
+        bool changed = false;
+        if (input.IsKeyPressed(SDL_SCANCODE_BACKSPACE) && !m_search.empty())
+        {
+            m_search.pop_back();
+            changed = true;
+        }
+        if (input.IsKeyPressed(SDL_SCANCODE_DELETE) && !m_search.empty())
+        {
+            m_search.clear();
+            changed = true;
+        }
+        // Follow Map Manager's existing keyboard-based search convention.
+        constexpr std::array<SDL_Scancode, 26> letters{{
+            SDL_SCANCODE_A, SDL_SCANCODE_B, SDL_SCANCODE_C, SDL_SCANCODE_D,
+            SDL_SCANCODE_E, SDL_SCANCODE_F, SDL_SCANCODE_G, SDL_SCANCODE_H,
+            SDL_SCANCODE_I, SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_L,
+            SDL_SCANCODE_M, SDL_SCANCODE_N, SDL_SCANCODE_O, SDL_SCANCODE_P,
+            SDL_SCANCODE_Q, SDL_SCANCODE_R, SDL_SCANCODE_S, SDL_SCANCODE_T,
+            SDL_SCANCODE_U, SDL_SCANCODE_V, SDL_SCANCODE_W, SDL_SCANCODE_X,
+            SDL_SCANCODE_Y, SDL_SCANCODE_Z
+        }};
+        if (m_search.size() < 48)
+        {
+            for (std::size_t i = 0; i < letters.size(); ++i)
+                if (input.IsKeyPressed(letters[i]))
+                {
+                    m_search.push_back(static_cast<char>('a' + i));
+                    changed = true;
+                }
+            constexpr std::array<SDL_Scancode, 10> digits{{
+                SDL_SCANCODE_0, SDL_SCANCODE_1, SDL_SCANCODE_2,
+                SDL_SCANCODE_3, SDL_SCANCODE_4, SDL_SCANCODE_5,
+                SDL_SCANCODE_6, SDL_SCANCODE_7, SDL_SCANCODE_8, SDL_SCANCODE_9
+            }};
+            for (std::size_t i = 0; i < digits.size(); ++i)
+                if (input.IsKeyPressed(digits[i]))
+                {
+                    m_search.push_back(static_cast<char>('0' + i));
+                    changed = true;
+                }
+            if (input.IsKeyPressed(SDL_SCANCODE_SPACE))
+            {
+                m_search.push_back(' ');
+                changed = true;
+            }
+            if (input.IsKeyPressed(SDL_SCANCODE_MINUS))
+            {
+                m_search.push_back('-');
+                changed = true;
+            }
+        }
+        if (changed)
+        {
+            m_page = 0;
+            RefreshMatches();
+        }
+    }
+
+    std::optional<int> EditorObjectPalette::Update(const Input& input)
+    {
+        if (!m_open) return std::nullopt;
+        if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE))
+        {
+            Close();
+            return std::nullopt;
+        }
+        if (input.IsKeyPressed(SDL_SCANCODE_PAGEUP)) ChangePage(-1);
+        if (input.IsKeyPressed(SDL_SCANCODE_PAGEDOWN)) ChangePage(1);
+        if (input.IsKeyPressed(SDL_SCANCODE_LEFT)) ChangePage(-1);
+        if (input.IsKeyPressed(SDL_SCANCODE_RIGHT)) ChangePage(1);
+        if (input.IsKeyPressed(SDL_SCANCODE_UP) && m_keyboardSlot >= CardColumns)
+            m_keyboardSlot -= CardColumns;
+        if (input.IsKeyPressed(SDL_SCANCODE_DOWN) &&
+            m_keyboardSlot + CardColumns < PageSize &&
+            m_page * PageSize + m_keyboardSlot + CardColumns < m_matches.size())
+            m_keyboardSlot += CardColumns;
+        HandleSearchKeys(input);
+        if (input.IsKeyPressed(SDL_SCANCODE_RETURN) ||
+            input.IsKeyPressed(SDL_SCANCODE_KP_ENTER))
+            return ChooseCard(m_keyboardSlot);
+        if (input.WasLeftMousePressed())
+            return HandleClick(input.GetClickX(), input.GetClickY());
+        return std::nullopt;
+    }
+
+    void EditorObjectPalette::RenderSidebar(SDL_Renderer* renderer,
+        const Preview& preview) const
+    {
+        if (!renderer) return;
+        const SDL_FRect panel{1001.0f, 221.0f, 204.0f, 336.0f};
+        Fill(renderer, panel, 34, 47, 61);
+        Outline(renderer, panel, 82, 108, 133);
+        const SDL_FRect previewFrame{1063.0f, 262.0f, 80.0f, 80.0f};
+        Fill(renderer, previewFrame, 25, 37, 49);
+        if (const Entry* chosen = Current())
+        {
+            const SDL_FRect previewRect{1073.0f, 272.0f, 60.0f, 60.0f};
+            if (preview) preview(renderer, chosen->tileMarker, previewRect);
+            else Fill(renderer, previewRect,
+                chosen->swatch.r, chosen->swatch.g, chosen->swatch.b);
+        }
+        Outline(renderer, previewFrame, 80, 101, 125);
+        if (m_sidebarName) m_sidebarName->RenderCentered(renderer, 1103.0f, 380.0f);
+        if (m_sidebarCategory) m_sidebarCategory->RenderCentered(renderer, 1103.0f, 407.0f);
+        Fill(renderer, SidebarBrowse, 66, 88, 112);
+        Outline(renderer, SidebarBrowse, 255, 207, 99);
+        if (m_sidebarButton) m_sidebarButton->RenderCentered(renderer, 1105.0f, 499.0f);
+        if (m_sidebarHint) m_sidebarHint->RenderCentered(renderer, 1103.0f, 541.0f);
+    }
+
+    void EditorObjectPalette::RenderBrowser(SDL_Renderer* renderer,
+        const Preview& preview) const
+    {
+        if (!renderer || !m_open) return;
+        SDL_BlendMode priorBlend = SDL_BLENDMODE_NONE;
+        SDL_GetRenderDrawBlendMode(renderer, &priorBlend);
+        SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+        Fill(renderer, SDL_FRect{0, 0, 1280, 720}, 9, 15, 23, 195);
+        SDL_SetRenderDrawBlendMode(renderer, priorBlend);
+        Fill(renderer, BrowserWindow, 32, 43, 58);
+        Outline(renderer, BrowserWindow, 113, 144, 176);
+        if (m_dialogTitle) m_dialogTitle->RenderCentered(renderer, 640.0f, 125.0f);
+        Fill(renderer, SearchField, 24, 34, 46);
+        Outline(renderer, SearchField, 93, 132, 174);
+        if (m_searchLabel) m_searchLabel->RenderCentered(renderer, 640.0f, 177.5f);
+        for (std::size_t i = 0; i < TabBounds.size(); ++i)
+        {
+            const std::string category = CategoryForTab(i);
+            if (category.empty()) continue;
+            const bool active = m_filterCategory == category;
+            Fill(renderer, TabBounds[i], active ? 82 : 52,
+                active ? 111 : 69, active ? 145 : 91);
+            Outline(renderer, TabBounds[i], active ? 249 : 83,
+                active ? 209 : 111, active ? 114 : 138);
+            if (m_filterLabels[i])
+                m_filterLabels[i]->RenderCentered(renderer,
+                    TabBounds[i].x + TabBounds[i].w / 2,
+                    TabBounds[i].y + TabBounds[i].h / 2);
+        }
+        Fill(renderer, CategoryPrev, 55, 74, 96);
+        Fill(renderer, CategoryNext, 55, 74, 96);
+        Outline(renderer, CategoryPrev, 103, 133, 169);
+        Outline(renderer, CategoryNext, 103, 133, 169);
+        if (m_categoryPrevLabel)
+            m_categoryPrevLabel->RenderCentered(renderer,
+                CategoryPrev.x + CategoryPrev.w / 2,
+                CategoryPrev.y + CategoryPrev.h / 2);
+        if (m_categoryNextLabel)
+            m_categoryNextLabel->RenderCentered(renderer,
+                CategoryNext.x + CategoryNext.w / 2,
+                CategoryNext.y + CategoryNext.h / 2);
+        if (m_matches.empty() && m_emptyLabel)
+            m_emptyLabel->RenderCentered(renderer, 640.0f, 412.0f);
+        for (std::size_t slot = 0; slot < PageSize; ++slot)
+        {
+            const std::size_t resultIndex = m_page * PageSize + slot;
+            if (resultIndex >= m_matches.size()) break;
+            const Entry& entry = m_entries[m_matches[resultIndex]];
+            const SDL_FRect r = CardRect(slot);
+            const bool selected = static_cast<int>(m_matches[resultIndex]) == m_activeIndex;
+            const bool keyboard = slot == m_keyboardSlot;
+            Fill(renderer, r, selected ? 62 : (keyboard ? 58 : 44),
+                selected ? 85 : (keyboard ? 75 : 59),
+                selected ? 110 : (keyboard ? 101 : 77));
+            Outline(renderer, r, selected ? 255 : (keyboard ? 116 : 79),
+                selected ? 208 : (keyboard ? 194 : 105),
+                selected ? 110 : (keyboard ? 224 : 134));
+            const SDL_FRect swatch{r.x + 11, r.y + 15, 52, 52};
+            if (preview && IsSupportedTileMarker(entry.tileMarker)) preview(renderer, entry.tileMarker, swatch);
+            else Fill(renderer, swatch, entry.swatch.r, entry.swatch.g, entry.swatch.b);
+            Outline(renderer, swatch, 19, 27, 36);
+            if (m_cardLabels[slot]) m_cardLabels[slot]->RenderCentered(renderer,
+                r.x + 137.0f, r.y + 35.0f);
+            if (m_cardCategoryLabels[slot])
+                m_cardCategoryLabels[slot]->RenderCentered(renderer,
+                    r.x + 137.0f, r.y + 59.0f);
+        }
+        if (m_countLabel) m_countLabel->RenderCentered(renderer, 400.0f, 593.0f);
+        if (m_footerHint) m_footerHint->RenderCentered(renderer, 505.0f, 617.0f);
+        const std::array<SDL_FRect, 3> footer{{PrevButton, NextButton, CloseButton}};
+        const std::array<const Text*, 3> labels{{m_prevLabel.get(), m_nextLabel.get(), m_closeLabel.get()}};
+        for (std::size_t i = 0; i < footer.size(); ++i)
+        {
+            Fill(renderer, footer[i], 55, 74, 96);
+            Outline(renderer, footer[i], 103, 133, 169);
+            if (labels[i]) labels[i]->RenderCentered(renderer,
+                footer[i].x + footer[i].w / 2, footer[i].y + footer[i].h / 2);
+        }
+    }
+}

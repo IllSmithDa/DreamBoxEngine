@@ -1,4 +1,5 @@
 #include "DreamBox/Scenes/EditorScene.h"
+#include "DreamBox/EditorObjectPalette.h"
 
 #include <SDL3/SDL_filesystem.h>
 #include <SDL3/SDL_log.h>
@@ -20,26 +21,6 @@ namespace DreamBox
 {
     namespace
     {
-        struct PaletteEntry
-        {
-            const char* label;
-            char marker;
-            SDL_Color color;
-        };
-
-        // Palette characters match the existing Tilemap text-file format.
-        // X is the editor-only eraser and writes '.' rather than 'X'.
-        constexpr std::array<PaletteEntry, 8> Palette{{
-            {"FLOOR", '.', {61, 83, 100, 255}},
-            {"WALL",  '#', {145, 162, 179, 255}},
-            {"SPAWN", 'P', {235, 174, 132, 255}},
-            {"CHEST", 'C', {165, 101, 44, 255}},
-            {"DOOR",  'D', {121, 142, 168, 255}},
-            {"GOLD",  'G', {237, 186, 37, 255}},
-            {"EXIT",  'E', {87, 200, 196, 255}},
-            {"ERASE", 'X', {113, 125, 142, 255}}
-        }};
-
         // Texture layout mirrors Tilemap and the existing game renderers.
         constexpr float TerrainFrameSize = 16.0f;
         constexpr float ObjectFrameSize = 32.0f;
@@ -79,13 +60,6 @@ namespace DreamBox
 
         // Filters have static storage: SDL dialogs can finish asynchronously.
         const SDL_DialogFileFilter MapFilters[] = {{"DreamBox map files", "txt"}};
-
-        constexpr float PaletteLeft = 995.0f;
-        constexpr float PaletteTop = 218.0f;
-        constexpr float PaletteWidth = 100.0f;
-        constexpr float PaletteHeight = 73.0f;
-        constexpr float PaletteStepX = 111.0f;
-        constexpr float PaletteStepY = 82.0f;
 
         constexpr SDL_FRect ManagerWindow{218.0f, 60.0f, 844.0f, 603.0f};
         constexpr float ManagerRowX = 245.0f;
@@ -199,15 +173,9 @@ namespace DreamBox
             renderer, boldFont, 32.0f, "LEVEL EDITOR");
         RefreshModeHint();
         m_sidebarTitle = std::make_unique<Text>(
-            renderer, boldFont, 20.0f, "EDITOR TOOLS");
-        m_sidebarHint = std::make_unique<Text>(
-            renderer, regularFont, 13.0f, "SELECT AN OBJECT");
-
-        for (int i = 0; i < PaletteCount; ++i)
-        {
-            m_paletteLabels[i] = std::make_unique<Text>(
-                renderer, regularFont, 13.0f, Palette[i].label);
-        }
+            renderer, boldFont, 20.0f, "OBJECT LIBRARY");
+        m_objectPalette = std::make_unique<EditorObjectPalette>(
+            renderer, regularFont, boldFont);
 
         m_undoButton = std::make_unique<Button>(
             renderer,
@@ -314,8 +282,8 @@ namespace DreamBox
         switch (m_canvasMode)
         {
         case CanvasMode::Paint:
-            message = std::string("PAINT / ") + Palette[m_activeTool].label +
-                "  |  CLICK OR DRAG TO PAINT  |  RIGHT-DRAG ERASES  |  V SELECT  |  ESC EXIT";
+            message = "PAINT / " + ActiveToolName() +
+                "  |  CLICK/DRAG TO PAINT  |  B OBJECTS  |  V SELECT  |  ESC EXIT";
             break;
         case CanvasMode::Select:
             message = "SELECT  |  DRAG OUTSIDE: SELECT  |  DRAG INSIDE: MOVE  |  SHIFT: RESELECT  |  R ROTATE";
@@ -330,6 +298,18 @@ namespace DreamBox
             m_renderer, m_regularFontPath, 12.0f, message);
     }
 
+    void EditorScene::OpenObjectBrowser()
+    {
+        if (!m_objectPalette) return;
+        CancelMoveSelection();
+        EndPaintStroke();
+        m_leftPainting = false;
+        m_rightErasing = false;
+        m_selectDragging = false;
+        m_selectionAnchor.reset();
+        m_objectPalette->Open();
+    }
+
     void EditorScene::EnterPaintMode()
     {
         CancelMoveSelection();
@@ -341,8 +321,7 @@ namespace DreamBox
         m_leftPainting = false;
         m_rightErasing = false;
         RefreshModeHint();
-        SetStatus(std::string("Paint: ") + Palette[m_activeTool].label +
-                  ". Click or drag to place tiles.");
+        SetStatus("Paint: " + ActiveToolName() + ". Click or drag to place tiles.");
     }
 
     void EditorScene::EnterSelectMode()
@@ -373,28 +352,16 @@ namespace DreamBox
         return true;
     }
 
-    SDL_FRect EditorScene::PaletteBounds(int index) const
+    char EditorScene::ActiveToolMarker() const
     {
-        return SDL_FRect{
-            PaletteLeft + (index % 2) * PaletteStepX,
-            PaletteTop + (index / 2) * PaletteStepY,
-            PaletteWidth,
-            PaletteHeight
-        };
+        const auto* chosen = m_objectPalette ? m_objectPalette->Get(m_activeTool) : nullptr;
+        return chosen ? chosen->tileMarker : '.';
     }
 
-    int EditorScene::PaletteAt(float x, float y) const
+    std::string EditorScene::ActiveToolName() const
     {
-        const SDL_FPoint pointer{x, y};
-        for (int i = 0; i < PaletteCount; ++i)
-        {
-            const SDL_FRect bounds = PaletteBounds(i);
-            if (SDL_PointInRectFloat(&pointer, &bounds))
-            {
-                return i;
-            }
-        }
-        return -1;
+        const auto* chosen = m_objectPalette ? m_objectPalette->Get(m_activeTool) : nullptr;
+        return chosen ? chosen->name : "Floor";
     }
 
     void EditorScene::PaintCell(const SDL_Point& cell, char marker)
@@ -856,6 +823,19 @@ namespace DreamBox
                 ManagerHandleClick(input.GetClickX(), input.GetClickY());
             return SceneRequest::None;
         }
+        // Object Library is modal: none of the editor shortcuts or canvas
+        // painting/selection actions can fire while it is open.
+        if (m_objectPalette && m_objectPalette->IsOpen())
+        {
+            if (const auto chosen = m_objectPalette->Update(input))
+            {
+                m_activeTool = *chosen;
+                m_pendingDiscard = DiscardAction::None;
+                EnterPaintMode();
+                SetStatus("Selected from Object Library: " + ActiveToolName());
+            }
+            return SceneRequest::None;
+        }
         // Keyboard shortcuts are recognized before pointer painting.
         // Ctrl+Shift+Z is an alternative to Ctrl+Y for Redo.
         const SDL_Keymod mods = SDL_GetModState();
@@ -895,6 +875,12 @@ namespace DreamBox
         if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_V))
         {
             ActivatePaste();
+            return SceneRequest::None;
+        }
+        // B opens the searchable Object Library without changing the map.
+        if (!controlHeld && input.IsKeyPressed(SDL_SCANCODE_B))
+        {
+            OpenObjectBrowser();
             return SceneRequest::None;
         }
         // Rotate a SELECT-mode tile region without affecting Paint/Paste or
@@ -954,13 +940,18 @@ namespace DreamBox
             SDL_SCANCODE_5, SDL_SCANCODE_6,
             SDL_SCANCODE_7, SDL_SCANCODE_8
         }};
-        for (int i = 0; i < PaletteCount; ++i)
+        for (int i = 0; i < static_cast<int>(shortcuts.size()); ++i)
         {
-            if (input.IsKeyPressed(shortcuts[i]))
+            if (input.IsKeyPressed(shortcuts[i]) && m_objectPalette)
             {
-                m_activeTool = i;
-                EnterPaintMode();
-                SDL_Log("EditorScene: selected tool %s", Palette[i].label);
+                const int catalogIndex = m_objectPalette->ShortcutIndex(i + 1);
+                if (catalogIndex >= 0)
+                {
+                    m_activeTool = catalogIndex;
+                    m_objectPalette->SetActive(catalogIndex);
+                    EnterPaintMode();
+                    SDL_Log("EditorScene: selected tool %s", ActiveToolName().c_str());
+                }
             }
         }
 
@@ -983,7 +974,6 @@ namespace DreamBox
             m_backButton->Contains(mouseX, mouseY);
         m_playtestHovered = m_playtestButton &&
             m_playtestButton->Contains(mouseX, mouseY);
-        m_hoveredTool = PaletteAt(mouseX, mouseY);
         for (int i = 0; i < FileActionCount; ++i)
         {
             m_fileHovered[i] = m_fileButtons[i] &&
@@ -1141,14 +1131,12 @@ namespace DreamBox
                 }
             }
 
-            const int paletteIndex = PaletteAt(clickX, clickY);
-            if (paletteIndex >= 0)
+            if (m_objectPalette &&
+                m_objectPalette->SidebarButtonContains(clickX, clickY))
             {
-                m_activeTool = paletteIndex;
-                EnterPaintMode();
-                m_pendingDiscard = DiscardAction::None;
-                // Dragging off the palette won't paint immediately.
-                SDL_Log("EditorScene: selected tool %s", Palette[paletteIndex].label);
+                OpenObjectBrowser();
+                m_wasRightDown = rightDown;
+                return SceneRequest::None;
             }
             else
             {
@@ -1167,7 +1155,7 @@ namespace DreamBox
                     else
                     {
                         m_leftPainting = true;
-                        PaintCell(cell, Palette[m_activeTool].marker);
+                        PaintCell(cell, ActiveToolMarker());
                     }
                 }
             }
@@ -1208,7 +1196,7 @@ namespace DreamBox
         if (leftDown && m_canvasMode == CanvasMode::Paint &&
             m_leftPainting && m_hoveredCell)
         {
-            PaintCell(*m_hoveredCell, Palette[m_activeTool].marker);
+            PaintCell(*m_hoveredCell, ActiveToolMarker());
         }
         if (rightDown && m_canvasMode == CanvasMode::Paint &&
             m_rightErasing && m_hoveredCell)
@@ -1964,57 +1952,22 @@ namespace DreamBox
         {
             m_sidebarTitle->RenderCentered(renderer, 1103.0f, 175.0f);
         }
-        if (m_sidebarHint)
+        if (m_objectPalette)
         {
-            m_sidebarHint->RenderCentered(renderer, 1103.0f, 200.0f);
-        }
-
-        for (int i = 0; i < PaletteCount; ++i)
-        {
-            const SDL_FRect button = PaletteBounds(i);
-            const bool active = m_canvasMode == CanvasMode::Paint &&
-                m_activeTool == i;
-            const bool hovered = m_hoveredTool == i;
-
-            Fill(renderer, button,
-                active ? 63 : hovered ? 61 : 49,
-                active ? 78 : hovered ? 73 : 63,
-                active ? 97 : hovered ? 91 : 81);
-            Outline(renderer, button,
-                active ? 255 : hovered ? 90 : 74,
-                active ? 211 : hovered ? 200 : 93,
-                active ? 96 : hovered ? 167 : 114);
-
-            const SDL_FRect swatch{
-                button.x + 37.0f, button.y + 7.0f, 26.0f, 26.0f
-            };
-            if (i == 7)  // Eraser keeps its dedicated tool symbol.
-            {
-                Fill(renderer, swatch,
-                    Palette[i].color.r,
-                    Palette[i].color.g,
-                    Palette[i].color.b);
-                SDL_SetRenderDrawColor(renderer, 35, 43, 55, 255);
-                SDL_RenderLine(renderer, swatch.x + 6, swatch.y + 6,
-                    swatch.x + 20, swatch.y + 20);
-                SDL_RenderLine(renderer, swatch.x + 20, swatch.y + 6,
-                    swatch.x + 6, swatch.y + 20);
-            }
-            else
-            {
-                // Palette uses the same preview code as the map canvas.
-                RenderTerrain(renderer, swatch,
-                    Palette[i].marker == '#', 0, 0);
-                RenderMarker(renderer, Palette[i].marker, swatch);
-            }
-            Outline(renderer, swatch, 25, 33, 43);
-
-            if (m_paletteLabels[i])
-            {
-                m_paletteLabels[i]->RenderCentered(
-                    renderer, button.x + PaletteWidth / 2.0f,
-                    button.y + 43.0f);
-            }
+            m_objectPalette->RenderSidebar(renderer,
+                [this](SDL_Renderer* target, char marker, const SDL_FRect& swatch)
+                {
+                    if (marker == 'X')
+                    {
+                        Fill(target, swatch, 113, 125, 142);
+                        Outline(target, swatch, 35, 43, 55);
+                    }
+                    else
+                    {
+                        RenderTerrain(target, swatch, marker == '#', 0, 0);
+                        RenderMarker(target, marker, swatch);
+                    }
+                });
         }
 
         if (m_undoButton)
@@ -2099,6 +2052,23 @@ namespace DreamBox
         if (m_managerOpen)
         {
             RenderMapManager(renderer);
+        }
+        if (m_objectPalette && m_objectPalette->IsOpen())
+        {
+            m_objectPalette->RenderBrowser(renderer,
+                [this](SDL_Renderer* target, char marker, const SDL_FRect& swatch)
+                {
+                    if (marker == 'X')
+                    {
+                        Fill(target, swatch, 113, 125, 142);
+                        Outline(target, swatch, 35, 43, 55);
+                    }
+                    else
+                    {
+                        RenderTerrain(target, swatch, marker == '#', 0, 0);
+                        RenderMarker(target, marker, swatch);
+                    }
+                });
         }
     }
 
