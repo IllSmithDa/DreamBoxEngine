@@ -81,6 +81,12 @@ namespace DreamBox
         void UndoEdit();
         void RedoEdit();
         void BeginSelection(const SDL_Point& cell);
+        bool CellInSelection(const SDL_Point& cell) const;
+        void BeginMoveSelection(const SDL_Point& cell);
+        void UpdateMoveSelection(const SDL_Point& cell);
+        void CommitMoveSelection();
+        void CancelMoveSelection();
+        void RenderMovePreview(SDL_Renderer* renderer) const;
         void CopySelection(bool cut = false);
         void EraseSelection();
         void RotateSelection(bool clockwise);
@@ -162,6 +168,16 @@ namespace DreamBox
         std::optional<EditorSelection::Region> m_selectionRegion;
         std::optional<SDL_Point> m_selectionAnchor;
         bool m_selectDragging = false;
+
+        // SELECT-mode drag-to-reposition. Original map contents remain
+        // untouched during preview; mouse release commits one undo step.
+        bool m_moveDragging = false;
+        bool m_moveValid = false;
+        SDL_Point m_moveStartCell{};
+        std::optional<EditorSelection::Region> m_moveSourceRegion;
+        std::optional<EditorSelection::Region> m_moveTargetRegion;
+        EditorSelection::Clipboard m_moveClipboard;
+
         EditorSelection::Clipboard m_clipboard;
         std::unique_ptr<Button> m_paintButton;
         std::unique_ptr<Button> m_selectButton;
