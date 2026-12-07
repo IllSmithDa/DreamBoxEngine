@@ -44,6 +44,9 @@ namespace DreamBox
 
         // Replaces the catalog without requiring new buttons or layout code.
         // Pass hundreds/thousands of entries; only the visible page is rendered.
+        // NPC entries use category "NPCS" and can include "friendly" or
+        // "hostile" in keywords. They remain non-placeable until the
+        // independent entity layer is implemented (tileMarker = '\0').
         void SetEntries(std::vector<Entry> entries);
         const Entry* Get(int index) const;
         int ShortcutIndex(int number) const;
@@ -52,6 +55,7 @@ namespace DreamBox
         const Entry* Current() const { return Get(m_activeIndex); }
 
         bool IsOpen() const { return m_open; }
+        // Both the browse button and current-object preview open the browser.
         bool SidebarButtonContains(float x, float y) const;
         void Open();
         void Close();
@@ -115,7 +119,8 @@ namespace DreamBox
         std::unique_ptr<Text> m_countLabel;
         std::unique_ptr<Text> m_footerHint;
         std::unique_ptr<Text> m_emptyLabel;
-        std::array<std::unique_ptr<Text>, 4> m_filterLabels;
+        std::unique_ptr<Text> m_npcDetailLabel;
+        std::array<std::unique_ptr<Text>, 5> m_filterLabels;
         std::array<std::unique_ptr<Text>, PageSize> m_cardLabels;
         std::array<std::unique_ptr<Text>, PageSize> m_cardCategoryLabels;
         std::unique_ptr<Text> m_prevLabel;

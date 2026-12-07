@@ -19,19 +19,27 @@ namespace DreamBox
     {
         constexpr SDL_FRect BrowserWindow{155.0f, 83.0f, 970.0f, 570.0f};
         constexpr SDL_FRect SidebarBrowse{1005.0f, 475.0f, 200.0f, 49.0f};
+        // Same bounds are shared by rendering and click hit-testing.
+        constexpr SDL_FRect SidebarPreview{1063.0f, 262.0f, 80.0f, 80.0f};
         constexpr SDL_FRect SearchField{200.0f, 156.0f, 880.0f, 43.0f};
         constexpr SDL_FRect ClearSearchButton{1036.0f, 163.0f, 32.0f, 29.0f};
         constexpr SDL_FRect PrevButton{746.0f, 582.0f, 90.0f, 36.0f};
         constexpr SDL_FRect NextButton{849.0f, 582.0f, 90.0f, 36.0f};
         constexpr SDL_FRect CloseButton{972.0f, 582.0f, 120.0f, 36.0f};
-        constexpr SDL_FRect CategoryPrev{806.0f, 211.0f, 99.0f, 34.0f};
-        constexpr SDL_FRect CategoryNext{914.0f, 211.0f, 99.0f, 34.0f};
-        constexpr std::array<SDL_FRect, 4> PagedTabBounds{{
-            {200.0f, 211.0f, 132.0f, 34.0f},
-            {343.0f, 211.0f, 132.0f, 34.0f},
-            {486.0f, 211.0f, 162.0f, 34.0f},
-            {659.0f, 211.0f, 132.0f, 34.0f}
-        }};
+        constexpr SDL_FRect CategoryPrev{874.0f, 211.0f, 96.0f, 34.0f};
+        constexpr SDL_FRect CategoryNext{982.0f, 211.0f, 98.0f, 34.0f};
+
+        // Text::RenderCentered centers horizontally but takes a TOP y value.
+        // Passing a button's midpoint as y made labels render too low. Keep
+        // font heights alongside their widgets to center them consistently.
+        void RenderTextInBounds(const Text* text, SDL_Renderer* renderer,
+            const SDL_FRect& rect, float textHeight)
+        {
+            if (!text || !renderer) return;
+            text->RenderCentered(renderer,
+                rect.x + rect.w * 0.5f,
+                rect.y + (rect.h - textHeight) * 0.5f);
+        }
 
         std::string Lowercase(std::string str)
         {
@@ -74,12 +82,15 @@ namespace DreamBox
             {"exit", "Level Exit", "MARKERS", 'E', {87, 200, 196, 255}, "portal transition", 7},
             {"erase", "Eraser", "TERRAIN", 'X', {113, 125, 142, 255}, "remove clear", 8}
         });
-        m_sidebarHint = MakeText("SEARCH | CATEGORIES | PAGES", 12.0f);
+        m_sidebarHint = MakeText("CLICK IMAGE OR BROWSE", 12.0f);
         m_sidebarButton = MakeText("BROWSE OBJECTS", 16.0f, true);
         m_dialogTitle = MakeText("OBJECT LIBRARY", 25.0f, true);
         m_footerHint = MakeText(
             "TYPE: SEARCH  |  ARROWS: ITEMS  |  PGUP/PGDN: PAGES  |  ENTER: SELECT  |  ESC: CLOSE", 11.5f);
         m_emptyLabel = MakeText("No matching objects", 18.0f);
+        m_npcDetailLabel = MakeText(
+            "Friendly and hostile NPCs will appear here when entity placement is added.",
+            12.5f);
         m_prevLabel = MakeText("PREV", 13.0f);
         m_nextLabel = MakeText("NEXT", 13.0f);
         m_closeLabel = MakeText("CLOSE", 13.0f);
@@ -110,8 +121,11 @@ namespace DreamBox
                 m_activeIndex = static_cast<int>(i);
                 break;
             }
-        m_categories.clear();
-        std::unordered_set<std::string> seenCategories;
+        // Reserve core sections, including NPCS even before an NPC entity
+        // can be placed in a map. New catalogs can append more categories.
+        m_categories = {"TERRAIN", "MARKERS", "OBJECTS", "NPCS"};
+        std::unordered_set<std::string> seenCategories(
+            m_categories.begin(), m_categories.end());
         for (const Entry& e : m_entries)
             if (!e.category.empty() && seenCategories.insert(e.category).second)
                 m_categories.push_back(e.category);
@@ -177,28 +191,27 @@ namespace DreamBox
 
     std::size_t EditorObjectPalette::CategoryPageCount() const
     {
-        return std::max<std::size_t>(1, (m_categories.size() + 2) / 3);
+        return std::max<std::size_t>(1, (m_categories.size() + 3) / 4);
     }
 
     std::string EditorObjectPalette::CategoryForTab(std::size_t index) const
     {
         if (index == 0) return "ALL";
-        const std::size_t categoryIndex = m_categoryPage * 3 + index - 1;
+        const std::size_t categoryIndex = m_categoryPage * 4 + index - 1;
         if (categoryIndex >= m_categories.size()) return {};
         return m_categories[categoryIndex];
     }
 
     SDL_FRect EditorObjectPalette::CategoryTabRect(std::size_t index) const
     {
-        // Use all the available width when category paging is unnecessary.
-        // Once the catalog grows beyond three categories, retain room for
-        // category navigation without forcing the cards to move.
-        if (CategoryPageCount() > 1)
-            return PagedTabBounds[index];
-        const std::size_t count = std::min<std::size_t>(4, m_categories.size() + 1);
+        // Five visible tabs: All + four categories. The first page fits
+        // Terrain, Markers, Objects, and the reserved NPC category at once.
+        // Additional categories use PREV/NEXT without shrinking the cards.
+        const std::size_t count = CategoryPageCount() > 1
+            ? 5 : std::min<std::size_t>(5, m_categories.size() + 1);
         constexpr float left = 200.0f;
-        constexpr float totalWidth = 880.0f;
-        constexpr float spacing = 12.0f;
+        const float totalWidth = CategoryPageCount() > 1 ? 660.0f : 880.0f;
+        constexpr float spacing = 9.0f;
         const float tabWidth = (totalWidth - (count - 1) * spacing) /
             static_cast<float>(count);
         return SDL_FRect{
@@ -252,6 +265,10 @@ namespace DreamBox
         m_sidebarCategory = MakeText(selected ? selected->category : "", 13.0f);
         m_searchLabel = MakeText(m_search.empty()
             ? "SEARCH OBJECTS BY NAME OR TAG" : "SEARCH: " + Shorten(m_search, 52), 15.0f);
+        // An empty NPC category is intentional until world entities exist;
+        // do not create fake tile markers merely to populate the UI.
+        m_emptyLabel = MakeText(m_filterCategory == "NPCS" && m_search.empty()
+            ? "NPC LIBRARY COMING SOON" : "No matching objects", 18.0f);
         m_countLabel = MakeText(std::to_string(m_matches.size()) +
             " RESULTS  |  " + Shorten(m_filterCategory, 16) + "  |  PAGE " +
             std::to_string(m_page + 1) + " / " +
@@ -307,7 +324,7 @@ namespace DreamBox
 
     bool EditorObjectPalette::SidebarButtonContains(float x, float y) const
     {
-        return Contains(SidebarBrowse, x, y);
+        return Contains(SidebarBrowse, x, y) || Contains(SidebarPreview, x, y);
     }
 
     void EditorObjectPalette::Open()
@@ -500,8 +517,7 @@ namespace DreamBox
         const SDL_FRect panel{1001.0f, 221.0f, 204.0f, 336.0f};
         Fill(renderer, panel, 34, 47, 61);
         Outline(renderer, panel, 82, 108, 133);
-        const SDL_FRect previewFrame{1063.0f, 262.0f, 80.0f, 80.0f};
-        Fill(renderer, previewFrame, 25, 37, 49);
+        Fill(renderer, SidebarPreview, 25, 37, 49);
         if (const Entry* chosen = Current())
         {
             const SDL_FRect previewRect{1073.0f, 272.0f, 60.0f, 60.0f};
@@ -509,12 +525,13 @@ namespace DreamBox
             else Fill(renderer, previewRect,
                 chosen->swatch.r, chosen->swatch.g, chosen->swatch.b);
         }
-        Outline(renderer, previewFrame, 80, 101, 125);
+        // Accent communicates that the current-object image is clickable.
+        Outline(renderer, SidebarPreview, 255, 207, 99);
         if (m_sidebarName) m_sidebarName->RenderCentered(renderer, 1103.0f, 380.0f);
         if (m_sidebarCategory) m_sidebarCategory->RenderCentered(renderer, 1103.0f, 407.0f);
         Fill(renderer, SidebarBrowse, 66, 88, 112);
         Outline(renderer, SidebarBrowse, 255, 207, 99);
-        if (m_sidebarButton) m_sidebarButton->RenderCentered(renderer, 1105.0f, 499.0f);
+        RenderTextInBounds(m_sidebarButton.get(), renderer, SidebarBrowse, 16.0f);
         if (m_sidebarHint) m_sidebarHint->RenderCentered(renderer, 1103.0f, 541.0f);
     }
 
@@ -532,7 +549,7 @@ namespace DreamBox
         if (m_dialogTitle) m_dialogTitle->RenderCentered(renderer, 640.0f, 125.0f);
         Fill(renderer, SearchField, 24, 34, 46);
         Outline(renderer, SearchField, 93, 132, 174);
-        if (m_searchLabel) m_searchLabel->RenderCentered(renderer, 622.0f, 177.5f);
+        RenderTextInBounds(m_searchLabel.get(), renderer, SearchField, 15.0f);
         if (!m_search.empty())
         {
             const bool hoverClear = Contains(ClearSearchButton, m_mouseX, m_mouseY);
@@ -562,9 +579,7 @@ namespace DreamBox
             Outline(renderer, tab, active ? 249 : (hoverTab ? 153 : 83),
                 active ? 209 : (hoverTab ? 189 : 111),
                 active ? 114 : (hoverTab ? 218 : 138));
-            if (m_filterLabels[i])
-                m_filterLabels[i]->RenderCentered(renderer,
-                    tab.x + tab.w / 2, tab.y + tab.h / 2);
+            RenderTextInBounds(m_filterLabels[i].get(), renderer, tab, 11.5f);
         }
         if (CategoryPageCount() > 1)
         {
@@ -578,17 +593,18 @@ namespace DreamBox
                 hasPrev ? 133 : 78, hasPrev ? 169 : 94);
             Outline(renderer, CategoryNext, hasNext ? 103 : 65,
                 hasNext ? 133 : 78, hasNext ? 169 : 94);
-            if (m_categoryPrevLabel)
-                m_categoryPrevLabel->RenderCentered(renderer,
-                    CategoryPrev.x + CategoryPrev.w / 2,
-                    CategoryPrev.y + CategoryPrev.h / 2);
-            if (m_categoryNextLabel)
-                m_categoryNextLabel->RenderCentered(renderer,
-                    CategoryNext.x + CategoryNext.w / 2,
-                    CategoryNext.y + CategoryNext.h / 2);
+            RenderTextInBounds(m_categoryPrevLabel.get(), renderer,
+                CategoryPrev, 11.5f);
+            RenderTextInBounds(m_categoryNextLabel.get(), renderer,
+                CategoryNext, 11.5f);
         }
         if (m_matches.empty() && m_emptyLabel)
-            m_emptyLabel->RenderCentered(renderer, 640.0f, 412.0f);
+            m_emptyLabel->RenderCentered(renderer, 640.0f, 392.0f);
+        if (m_matches.empty() && m_filterCategory == "NPCS" && m_search.empty())
+        {
+            if (m_npcDetailLabel)
+                m_npcDetailLabel->RenderCentered(renderer, 640.0f, 427.0f);
+        }
         for (std::size_t slot = 0; slot < PageSize; ++slot)
         {
             const std::size_t resultIndex = m_page * PageSize + slot;
@@ -608,11 +624,15 @@ namespace DreamBox
             if (preview && IsSupportedTileMarker(entry.tileMarker)) preview(renderer, entry.tileMarker, swatch);
             else Fill(renderer, swatch, entry.swatch.r, entry.swatch.g, entry.swatch.b);
             Outline(renderer, swatch, 19, 27, 36);
-            if (m_cardLabels[slot]) m_cardLabels[slot]->RenderCentered(renderer,
-                r.x + 137.0f, r.y + 35.0f);
-            if (m_cardCategoryLabels[slot])
-                m_cardCategoryLabels[slot]->RenderCentered(renderer,
-                    r.x + 137.0f, r.y + 59.0f);
+            // Center the two text lines as a pair beside the 52x52 preview.
+            const SDL_FRect nameArea{r.x + 70.0f, r.y + 24.0f,
+                r.w - 78.0f, 24.0f};
+            const SDL_FRect categoryArea{r.x + 70.0f, r.y + 46.0f,
+                r.w - 78.0f, 20.0f};
+            RenderTextInBounds(m_cardLabels[slot].get(), renderer,
+                nameArea, 13.0f);
+            RenderTextInBounds(m_cardCategoryLabels[slot].get(), renderer,
+                categoryArea, 10.5f);
         }
         SDL_SetRenderDrawColor(renderer, 78, 105, 132, 255);
         SDL_RenderLine(renderer, 200.0f, 566.0f, 1080.0f, 566.0f);
@@ -630,8 +650,7 @@ namespace DreamBox
                 !enabled ? 61 : (hovered ? 127 : 96));
             Outline(renderer, footer[i], !enabled ? 65 : 103,
                 !enabled ? 79 : 133, !enabled ? 96 : 169);
-            if (labels[i]) labels[i]->RenderCentered(renderer,
-                footer[i].x + footer[i].w / 2, footer[i].y + footer[i].h / 2);
+            RenderTextInBounds(labels[i], renderer, footer[i], 13.0f);
         }
     }
 }
