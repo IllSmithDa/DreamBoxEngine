@@ -73,6 +73,8 @@ namespace DreamBox
         void RefreshVisibleLabels();
         void SetFilter(const std::string& category);
         void ChangeCategoryPage(int offset);
+        SDL_FRect CategoryTabRect(std::size_t index) const;
+        void MoveKeyboardFocus(int step);
         std::string CategoryForTab(std::size_t index) const;
         std::size_t CategoryPageCount() const;
         void ChangePage(int offset);
@@ -101,6 +103,8 @@ namespace DreamBox
         std::string m_search;
         std::size_t m_page = 0;
         std::size_t m_keyboardSlot = 0;
+        float m_mouseX = -1000.0f;
+        float m_mouseY = -1000.0f;
 
         std::unique_ptr<Text> m_sidebarName;
         std::unique_ptr<Text> m_sidebarCategory;

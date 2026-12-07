@@ -17,15 +17,16 @@ namespace DreamBox
 {
     namespace
     {
-        constexpr SDL_FRect BrowserWindow{155.0f, 91.0f, 970.0f, 539.0f};
+        constexpr SDL_FRect BrowserWindow{155.0f, 83.0f, 970.0f, 570.0f};
         constexpr SDL_FRect SidebarBrowse{1005.0f, 475.0f, 200.0f, 49.0f};
         constexpr SDL_FRect SearchField{200.0f, 156.0f, 880.0f, 43.0f};
-        constexpr SDL_FRect PrevButton{746.0f, 574.0f, 90.0f, 36.0f};
-        constexpr SDL_FRect NextButton{849.0f, 574.0f, 90.0f, 36.0f};
-        constexpr SDL_FRect CloseButton{972.0f, 574.0f, 120.0f, 36.0f};
+        constexpr SDL_FRect ClearSearchButton{1036.0f, 163.0f, 32.0f, 29.0f};
+        constexpr SDL_FRect PrevButton{746.0f, 582.0f, 90.0f, 36.0f};
+        constexpr SDL_FRect NextButton{849.0f, 582.0f, 90.0f, 36.0f};
+        constexpr SDL_FRect CloseButton{972.0f, 582.0f, 120.0f, 36.0f};
         constexpr SDL_FRect CategoryPrev{806.0f, 211.0f, 99.0f, 34.0f};
         constexpr SDL_FRect CategoryNext{914.0f, 211.0f, 99.0f, 34.0f};
-        constexpr std::array<SDL_FRect, 4> TabBounds{{
+        constexpr std::array<SDL_FRect, 4> PagedTabBounds{{
             {200.0f, 211.0f, 132.0f, 34.0f},
             {343.0f, 211.0f, 132.0f, 34.0f},
             {486.0f, 211.0f, 162.0f, 34.0f},
@@ -76,13 +77,14 @@ namespace DreamBox
         m_sidebarHint = MakeText("SEARCH | CATEGORIES | PAGES", 12.0f);
         m_sidebarButton = MakeText("BROWSE OBJECTS", 16.0f, true);
         m_dialogTitle = MakeText("OBJECT LIBRARY", 25.0f, true);
-        m_footerHint = MakeText("TYPE TO SEARCH  |  ENTER TO SELECT  |  ESC TO CLOSE", 11.5f);
+        m_footerHint = MakeText(
+            "TYPE: SEARCH  |  ARROWS: ITEMS  |  PGUP/PGDN: PAGES  |  ENTER: SELECT  |  ESC: CLOSE", 11.5f);
         m_emptyLabel = MakeText("No matching objects", 18.0f);
         m_prevLabel = MakeText("PREV", 13.0f);
         m_nextLabel = MakeText("NEXT", 13.0f);
         m_closeLabel = MakeText("CLOSE", 13.0f);
-        m_categoryPrevLabel = MakeText("< CATS", 12.0f);
-        m_categoryNextLabel = MakeText("CATS >", 12.0f);
+        m_categoryPrevLabel = MakeText("PREV CATS", 11.5f);
+        m_categoryNextLabel = MakeText("NEXT CATS", 11.5f);
         RefreshVisibleLabels();
     }
 
@@ -186,6 +188,25 @@ namespace DreamBox
         return m_categories[categoryIndex];
     }
 
+    SDL_FRect EditorObjectPalette::CategoryTabRect(std::size_t index) const
+    {
+        // Use all the available width when category paging is unnecessary.
+        // Once the catalog grows beyond three categories, retain room for
+        // category navigation without forcing the cards to move.
+        if (CategoryPageCount() > 1)
+            return PagedTabBounds[index];
+        const std::size_t count = std::min<std::size_t>(4, m_categories.size() + 1);
+        constexpr float left = 200.0f;
+        constexpr float totalWidth = 880.0f;
+        constexpr float spacing = 12.0f;
+        const float tabWidth = (totalWidth - (count - 1) * spacing) /
+            static_cast<float>(count);
+        return SDL_FRect{
+            left + static_cast<float>(index) * (tabWidth + spacing),
+            211.0f, tabWidth, 34.0f
+        };
+    }
+
     void EditorObjectPalette::ChangeCategoryPage(int offset)
     {
         const int last = static_cast<int>(CategoryPageCount()) - 1;
@@ -230,11 +251,12 @@ namespace DreamBox
         m_sidebarName = MakeText(selected ? Shorten(selected->name, 22) : "NONE", 16.0f, true);
         m_sidebarCategory = MakeText(selected ? selected->category : "", 13.0f);
         m_searchLabel = MakeText(m_search.empty()
-            ? "SEARCH: TYPE NAME OR TAGS" : "SEARCH: " + Shorten(m_search, 54), 15.0f);
+            ? "SEARCH OBJECTS BY NAME OR TAG" : "SEARCH: " + Shorten(m_search, 52), 15.0f);
         m_countLabel = MakeText(std::to_string(m_matches.size()) +
-            " RESULTS     PAGE " + std::to_string(m_page + 1) +
-            " / " + std::to_string(PageCount()), 13.0f);
-        for (std::size_t i = 0; i < TabBounds.size(); ++i)
+            " RESULTS  |  " + Shorten(m_filterCategory, 16) + "  |  PAGE " +
+            std::to_string(m_page + 1) + " / " +
+            std::to_string(PageCount()), 12.5f);
+        for (std::size_t i = 0; i < m_filterLabels.size(); ++i)
             m_filterLabels[i] = MakeText(Shorten(CategoryForTab(i), 16), 11.5f);
         const std::size_t start = m_page * PageSize;
         for (std::size_t slot = 0; slot < PageSize; ++slot)
@@ -255,6 +277,21 @@ namespace DreamBox
         m_filterCategory = category;
         m_page = 0;
         RefreshMatches();
+    }
+
+    void EditorObjectPalette::MoveKeyboardFocus(int step)
+    {
+        if (m_matches.empty()) return;
+        const auto index = static_cast<int>(m_page * PageSize + m_keyboardSlot);
+        const auto last = static_cast<int>(m_matches.size()) - 1;
+        const auto next = static_cast<std::size_t>(std::clamp(index + step, 0, last));
+        const auto nextPage = next / PageSize;
+        m_keyboardSlot = next % PageSize;
+        if (m_page != nextPage)
+        {
+            m_page = nextPage;
+            RefreshVisibleLabels();
+        }
     }
 
     void EditorObjectPalette::ChangePage(int offset)
@@ -280,6 +317,8 @@ namespace DreamBox
         m_filterCategory = "ALL";
         m_categoryPage = 0;
         m_page = 0;
+        m_mouseX = -1000.0f;
+        m_mouseY = -1000.0f;
         RefreshMatches();
         if (m_activeIndex >= 0)
         {
@@ -325,20 +364,30 @@ namespace DreamBox
     std::optional<int> EditorObjectPalette::HandleClick(float x, float y)
     {
         if (Contains(CloseButton, x, y)) { Close(); return std::nullopt; }
+        if (!m_search.empty() && Contains(ClearSearchButton, x, y))
+        {
+            m_search.clear();
+            m_page = 0;
+            RefreshMatches();
+            return std::nullopt;
+        }
         if (Contains(PrevButton, x, y)) { ChangePage(-1); return std::nullopt; }
         if (Contains(NextButton, x, y)) { ChangePage(1); return std::nullopt; }
-        if (Contains(CategoryPrev, x, y))
+        if (CategoryPageCount() > 1)
         {
-            ChangeCategoryPage(-1);
-            return std::nullopt;
+            if (Contains(CategoryPrev, x, y))
+            {
+                ChangeCategoryPage(-1);
+                return std::nullopt;
+            }
+            if (Contains(CategoryNext, x, y))
+            {
+                ChangeCategoryPage(1);
+                return std::nullopt;
+            }
         }
-        if (Contains(CategoryNext, x, y))
-        {
-            ChangeCategoryPage(1);
-            return std::nullopt;
-        }
-        for (std::size_t i = 0; i < TabBounds.size(); ++i)
-            if (Contains(TabBounds[i], x, y))
+        for (std::size_t i = 0; i < m_filterLabels.size(); ++i)
+            if (Contains(CategoryTabRect(i), x, y))
             {
                 const std::string category = CategoryForTab(i);
                 if (!category.empty()) SetFilter(category);
@@ -351,7 +400,16 @@ namespace DreamBox
 
     void EditorObjectPalette::HandleSearchKeys(const Input& input)
     {
-        if ((SDL_GetModState() & SDL_KMOD_CTRL) != 0) return;
+        if ((SDL_GetModState() & SDL_KMOD_CTRL) != 0)
+        {
+            if (input.IsKeyPressed(SDL_SCANCODE_BACKSPACE) && !m_search.empty())
+            {
+                m_search.clear();
+                m_page = 0;
+                RefreshMatches();
+            }
+            return;
+        }
         bool changed = false;
         if (input.IsKeyPressed(SDL_SCANCODE_BACKSPACE) && !m_search.empty())
         {
@@ -418,16 +476,14 @@ namespace DreamBox
             Close();
             return std::nullopt;
         }
+        m_mouseX = input.GetMouseX();
+        m_mouseY = input.GetMouseY();
         if (input.IsKeyPressed(SDL_SCANCODE_PAGEUP)) ChangePage(-1);
         if (input.IsKeyPressed(SDL_SCANCODE_PAGEDOWN)) ChangePage(1);
-        if (input.IsKeyPressed(SDL_SCANCODE_LEFT)) ChangePage(-1);
-        if (input.IsKeyPressed(SDL_SCANCODE_RIGHT)) ChangePage(1);
-        if (input.IsKeyPressed(SDL_SCANCODE_UP) && m_keyboardSlot >= CardColumns)
-            m_keyboardSlot -= CardColumns;
-        if (input.IsKeyPressed(SDL_SCANCODE_DOWN) &&
-            m_keyboardSlot + CardColumns < PageSize &&
-            m_page * PageSize + m_keyboardSlot + CardColumns < m_matches.size())
-            m_keyboardSlot += CardColumns;
+        if (input.IsKeyPressed(SDL_SCANCODE_LEFT)) MoveKeyboardFocus(-1);
+        if (input.IsKeyPressed(SDL_SCANCODE_RIGHT)) MoveKeyboardFocus(1);
+        if (input.IsKeyPressed(SDL_SCANCODE_UP)) MoveKeyboardFocus(-CardColumns);
+        if (input.IsKeyPressed(SDL_SCANCODE_DOWN)) MoveKeyboardFocus(CardColumns);
         HandleSearchKeys(input);
         if (input.IsKeyPressed(SDL_SCANCODE_RETURN) ||
             input.IsKeyPressed(SDL_SCANCODE_KP_ENTER))
@@ -476,33 +532,61 @@ namespace DreamBox
         if (m_dialogTitle) m_dialogTitle->RenderCentered(renderer, 640.0f, 125.0f);
         Fill(renderer, SearchField, 24, 34, 46);
         Outline(renderer, SearchField, 93, 132, 174);
-        if (m_searchLabel) m_searchLabel->RenderCentered(renderer, 640.0f, 177.5f);
-        for (std::size_t i = 0; i < TabBounds.size(); ++i)
+        if (m_searchLabel) m_searchLabel->RenderCentered(renderer, 622.0f, 177.5f);
+        if (!m_search.empty())
+        {
+            const bool hoverClear = Contains(ClearSearchButton, m_mouseX, m_mouseY);
+            Fill(renderer, ClearSearchButton, hoverClear ? 89 : 56,
+                hoverClear ? 109 : 75, hoverClear ? 132 : 98);
+            Outline(renderer, ClearSearchButton, 111, 147, 180);
+            SDL_SetRenderDrawColor(renderer, 230, 235, 240, 255);
+            SDL_RenderLine(renderer, ClearSearchButton.x + 11.0f,
+                ClearSearchButton.y + 9.0f,
+                ClearSearchButton.x + 21.0f,
+                ClearSearchButton.y + 19.0f);
+            SDL_RenderLine(renderer, ClearSearchButton.x + 21.0f,
+                ClearSearchButton.y + 9.0f,
+                ClearSearchButton.x + 11.0f,
+                ClearSearchButton.y + 19.0f);
+        }
+        for (std::size_t i = 0; i < m_filterLabels.size(); ++i)
         {
             const std::string category = CategoryForTab(i);
             if (category.empty()) continue;
+            const SDL_FRect tab = CategoryTabRect(i);
             const bool active = m_filterCategory == category;
-            Fill(renderer, TabBounds[i], active ? 82 : 52,
-                active ? 111 : 69, active ? 145 : 91);
-            Outline(renderer, TabBounds[i], active ? 249 : 83,
-                active ? 209 : 111, active ? 114 : 138);
+            const bool hoverTab = Contains(tab, m_mouseX, m_mouseY);
+            Fill(renderer, tab, active ? 82 : (hoverTab ? 64 : 52),
+                active ? 111 : (hoverTab ? 86 : 69),
+                active ? 145 : (hoverTab ? 111 : 91));
+            Outline(renderer, tab, active ? 249 : (hoverTab ? 153 : 83),
+                active ? 209 : (hoverTab ? 189 : 111),
+                active ? 114 : (hoverTab ? 218 : 138));
             if (m_filterLabels[i])
                 m_filterLabels[i]->RenderCentered(renderer,
-                    TabBounds[i].x + TabBounds[i].w / 2,
-                    TabBounds[i].y + TabBounds[i].h / 2);
+                    tab.x + tab.w / 2, tab.y + tab.h / 2);
         }
-        Fill(renderer, CategoryPrev, 55, 74, 96);
-        Fill(renderer, CategoryNext, 55, 74, 96);
-        Outline(renderer, CategoryPrev, 103, 133, 169);
-        Outline(renderer, CategoryNext, 103, 133, 169);
-        if (m_categoryPrevLabel)
-            m_categoryPrevLabel->RenderCentered(renderer,
-                CategoryPrev.x + CategoryPrev.w / 2,
-                CategoryPrev.y + CategoryPrev.h / 2);
-        if (m_categoryNextLabel)
-            m_categoryNextLabel->RenderCentered(renderer,
-                CategoryNext.x + CategoryNext.w / 2,
-                CategoryNext.y + CategoryNext.h / 2);
+        if (CategoryPageCount() > 1)
+        {
+            const bool hasPrev = m_categoryPage > 0;
+            const bool hasNext = m_categoryPage + 1 < CategoryPageCount();
+            Fill(renderer, CategoryPrev, hasPrev ? 55 : 39,
+                hasPrev ? 74 : 49, hasPrev ? 96 : 61);
+            Fill(renderer, CategoryNext, hasNext ? 55 : 39,
+                hasNext ? 74 : 49, hasNext ? 96 : 61);
+            Outline(renderer, CategoryPrev, hasPrev ? 103 : 65,
+                hasPrev ? 133 : 78, hasPrev ? 169 : 94);
+            Outline(renderer, CategoryNext, hasNext ? 103 : 65,
+                hasNext ? 133 : 78, hasNext ? 169 : 94);
+            if (m_categoryPrevLabel)
+                m_categoryPrevLabel->RenderCentered(renderer,
+                    CategoryPrev.x + CategoryPrev.w / 2,
+                    CategoryPrev.y + CategoryPrev.h / 2);
+            if (m_categoryNextLabel)
+                m_categoryNextLabel->RenderCentered(renderer,
+                    CategoryNext.x + CategoryNext.w / 2,
+                    CategoryNext.y + CategoryNext.h / 2);
+        }
         if (m_matches.empty() && m_emptyLabel)
             m_emptyLabel->RenderCentered(renderer, 640.0f, 412.0f);
         for (std::size_t slot = 0; slot < PageSize; ++slot)
@@ -513,12 +597,13 @@ namespace DreamBox
             const SDL_FRect r = CardRect(slot);
             const bool selected = static_cast<int>(m_matches[resultIndex]) == m_activeIndex;
             const bool keyboard = slot == m_keyboardSlot;
-            Fill(renderer, r, selected ? 62 : (keyboard ? 58 : 44),
-                selected ? 85 : (keyboard ? 75 : 59),
-                selected ? 110 : (keyboard ? 101 : 77));
-            Outline(renderer, r, selected ? 255 : (keyboard ? 116 : 79),
-                selected ? 208 : (keyboard ? 194 : 105),
-                selected ? 110 : (keyboard ? 224 : 134));
+            const bool hovered = Contains(r, m_mouseX, m_mouseY);
+            Fill(renderer, r, selected ? 62 : (hovered ? 69 : (keyboard ? 58 : 44)),
+                selected ? 85 : (hovered ? 93 : (keyboard ? 75 : 59)),
+                selected ? 110 : (hovered ? 120 : (keyboard ? 101 : 77)));
+            Outline(renderer, r, selected ? 255 : (hovered ? 122 : (keyboard ? 116 : 79)),
+                selected ? 208 : (hovered ? 216 : (keyboard ? 194 : 105)),
+                selected ? 110 : (hovered ? 237 : (keyboard ? 224 : 134)));
             const SDL_FRect swatch{r.x + 11, r.y + 15, 52, 52};
             if (preview && IsSupportedTileMarker(entry.tileMarker)) preview(renderer, entry.tileMarker, swatch);
             else Fill(renderer, swatch, entry.swatch.r, entry.swatch.g, entry.swatch.b);
@@ -529,14 +614,22 @@ namespace DreamBox
                 m_cardCategoryLabels[slot]->RenderCentered(renderer,
                     r.x + 137.0f, r.y + 59.0f);
         }
-        if (m_countLabel) m_countLabel->RenderCentered(renderer, 400.0f, 593.0f);
-        if (m_footerHint) m_footerHint->RenderCentered(renderer, 505.0f, 617.0f);
+        SDL_SetRenderDrawColor(renderer, 78, 105, 132, 255);
+        SDL_RenderLine(renderer, 200.0f, 566.0f, 1080.0f, 566.0f);
+        if (m_countLabel) m_countLabel->RenderCentered(renderer, 438.0f, 600.0f);
+        if (m_footerHint) m_footerHint->RenderCentered(renderer, 640.0f, 636.0f);
         const std::array<SDL_FRect, 3> footer{{PrevButton, NextButton, CloseButton}};
         const std::array<const Text*, 3> labels{{m_prevLabel.get(), m_nextLabel.get(), m_closeLabel.get()}};
         for (std::size_t i = 0; i < footer.size(); ++i)
         {
-            Fill(renderer, footer[i], 55, 74, 96);
-            Outline(renderer, footer[i], 103, 133, 169);
+            const bool enabled = i == 2 ||
+                (i == 0 ? m_page > 0 : m_page + 1 < PageCount());
+            const bool hovered = enabled && Contains(footer[i], m_mouseX, m_mouseY);
+            Fill(renderer, footer[i], !enabled ? 38 : (hovered ? 73 : 55),
+                !enabled ? 49 : (hovered ? 99 : 74),
+                !enabled ? 61 : (hovered ? 127 : 96));
+            Outline(renderer, footer[i], !enabled ? 65 : 103,
+                !enabled ? 79 : 133, !enabled ? 96 : 169);
             if (labels[i]) labels[i]->RenderCentered(renderer,
                 footer[i].x + footer[i].w / 2, footer[i].y + footer[i].h / 2);
         }
