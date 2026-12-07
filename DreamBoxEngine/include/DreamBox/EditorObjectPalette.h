@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DreamBox/Text.h"
+
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_pixels.h>
@@ -15,7 +17,6 @@
 namespace DreamBox
 {
     class Input;
-    class Text;
 
     // Reusable editor-only catalog and browser. The catalog is separate from
     // the tilemap; additional entity types need their own world-data support
