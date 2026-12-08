@@ -44,9 +44,9 @@ namespace DreamBox
 
         // Replaces the catalog without requiring new buttons or layout code.
         // Pass hundreds/thousands of entries; only the visible page is rendered.
-        // NPC entries use category "NPCS" and can include "friendly" or
-        // "hostile" in keywords. NPC IDs remain disabled until implemented;
-        // six initial prop IDs now use the independent .objects layer.
+        // NPC entries use category "NPCS" and reuse the .objects layer.
+        // This phase implements two friendly NPC types; further roles can
+        // be added to the catalog without redesigning the browser.
         void SetEntries(std::vector<Entry> entries);
         const Entry* Get(int index) const;
         int ShortcutIndex(int number) const;

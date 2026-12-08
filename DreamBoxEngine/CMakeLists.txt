@@ -135,6 +135,9 @@ add_executable(
     include/DreamBox/EditorMapIO.h
     include/DreamBox/EditorObjectPalette.h
     include/DreamBox/WorldObjectLayer.h
+    include/DreamBox/WorldObjectGameplayBridge.h
+    include/DreamBox/WorldObjectPhysics.h
+    include/DreamBox/NpcDialogueController.h
     include/DreamBox/EditorCombinedHistory.h
     include/DreamBox/Text.h
     include/DreamBox/Button.h
@@ -576,3 +579,35 @@ target_include_directories(WorldObjectLayerTests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(WorldObjectLayerTests PRIVATE SDL3::SDL3)
 add_test(NAME WorldObjectLayerTests COMMAND WorldObjectLayerTests)
+
+# ==================================
+# Phase 13: Friendly NPCs and Dialogue Tests
+# ==================================
+# The NPC dialogue and world-object physics helpers are header-only;
+# they do not need separate .cpp files in the main executable.
+# Optional test: enable only if the test from the Phase 13A ZIP was copied.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase13NpcTests.cpp")
+add_executable(
+    Phase13NpcTests
+    ../tests/Phase13NpcTests.cpp
+    src/WorldObjectLayer.cpp
+    src/EditorMapIO.cpp
+)
+
+target_include_directories(
+    Phase13NpcTests
+    PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include"
+)
+
+target_link_libraries(
+    Phase13NpcTests
+    PRIVATE
+    SDL3::SDL3
+)
+
+add_test(
+    NAME Phase13NpcTests
+    COMMAND Phase13NpcTests
+)
+endif()

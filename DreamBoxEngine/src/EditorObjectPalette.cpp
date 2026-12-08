@@ -95,7 +95,9 @@ namespace DreamBox
             {"barrel", "Wooden Barrel", "OBJECTS", '\0', {179, 116, 55, 255}, "wood container", 0},
             {"crate", "Wooden Crate", "OBJECTS", '\0', {179, 116, 55, 255}, "box cargo", 0},
             {"bush", "Bush", "OBJECTS", '\0', {55, 146, 80, 255}, "hedge shrub nature", 0},
-            {"campfire", "Campfire", "OBJECTS", '\0', {255, 180, 44, 255}, "fire campsite flame", 0}
+            {"campfire", "Campfire", "OBJECTS", '\0', {255, 180, 44, 255}, "fire campsite flame", 0},
+            {"villager", "Villager", "NPCS", '\0', {60, 150, 170, 255}, "friendly citizen dialogue town", 0},
+            {"shopkeeper", "Shopkeeper", "NPCS", '\0', {121, 81, 158, 255}, "friendly merchant trader shop dialogue", 0}
         });
         m_sidebarHint = MakeText("CLICK IMAGE OR BROWSE", 12.0f);
         m_sidebarButton = MakeText("BROWSE OBJECTS", 16.0f, true);
@@ -104,7 +106,7 @@ namespace DreamBox
             "TYPE: SEARCH  |  ARROWS: ITEMS  |  PGUP/PGDN: PAGES  |  ENTER: SELECT  |  ESC: CLOSE", 11.5f);
         m_emptyLabel = MakeText("No matching objects", 18.0f);
         m_npcDetailLabel = MakeText(
-            "Friendly and hostile NPCs will appear here when entity placement is added.",
+            "No NPCs match this search. More characters will be added later.",
             12.5f);
         m_prevLabel = MakeText("PREV", 13.0f);
         m_nextLabel = MakeText("NEXT", 13.0f);
@@ -283,7 +285,7 @@ namespace DreamBox
         // An empty NPC category is intentional until world entities exist;
         // do not create fake tile markers merely to populate the UI.
         m_emptyLabel = MakeText(m_filterCategory == "NPCS" && m_search.empty()
-            ? "NPC LIBRARY COMING SOON" : "No matching objects", 18.0f);
+            ? "NO NPCS FOUND" : "No matching objects", 18.0f);
         m_countLabel = MakeText(std::to_string(m_matches.size()) +
             " RESULTS  |  " + Shorten(m_filterCategory, 16) + "  |  PAGE " +
             std::to_string(m_page + 1) + " / " +

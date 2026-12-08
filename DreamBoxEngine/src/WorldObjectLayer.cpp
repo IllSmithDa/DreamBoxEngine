@@ -16,8 +16,9 @@ namespace DreamBox
 {
     namespace
     {
-        constexpr std::array<std::string_view, 6> Types{{
-            "tree", "boulder", "barrel", "crate", "bush", "campfire"
+        constexpr std::array<std::string_view, 8> Types{{
+            "tree", "boulder", "barrel", "crate", "bush", "campfire",
+            "villager", "shopkeeper"
         }};
         constexpr std::string_view Magic = "DREAMBOX_OBJECTS_V1";
         bool Inside(int x, int y, int left, int top, int width, int height)
@@ -62,11 +63,25 @@ namespace DreamBox
                 "   OOOOoo   ","   OOOOoo   ","    oooo    ","  WWYYYYWW  ",
                 " WWWYYYYWWW ","  Ww    wW  ","            ","            "
             }};
+            // Friendly NPCs are original 12x12 placeholders. Future sprite
+            // sheets can replace these without changing serialized IDs.
+            static const Sprite villager{{
+                "    HHHH    ", "   HHHHHH   ", "   HKKKKH   ", "   HkKKkH   ",
+                "    KKKK    ", "    KKKK    ", "   tTTTTt   ", "  tTTTTTTt  ",
+                "  tTTTTTTt  ", "   tTTTTt   ", "   CC  CC   ", "   CC  CC   "
+            }};
+            static const Sprite shopkeeper{{
+                "    HHHH    ", "   HHHHHH   ", "   HKKKKH   ", "   HkKKkH   ",
+                "    KKKK    ", "   MMMMMM   ", "  MMmmmmMM  ", "  MMSSSSMM  ",
+                "  MMSSSSMM  ", "   MMMMMM   ", "   CC  CC   ", "   CC  CC   "
+            }};
             if (type == "tree") return tree;
             if (type == "boulder") return boulder;
             if (type == "barrel") return barrel;
             if (type == "crate") return crate;
             if (type == "bush") return bush;
+            if (type == "villager") return villager;
+            if (type == "shopkeeper") return shopkeeper;
             return campfire;
         }
         SDL_Color PixelColor(char c)
@@ -83,6 +98,15 @@ namespace DreamBox
             case 'L': return {158, 172, 181, 255};
             case 'O': return {255, 180, 44, 255};
             case 'o': return {244, 84, 38, 255};
+            case 'H': return {75, 49, 36, 255};  // dark hair
+            case 'K': return {232, 178, 126, 255}; // skin
+            case 'k': return {199, 134, 95, 255}; // skin shade
+            case 'T': return {60, 150, 170, 255}; // villager tunic
+            case 't': return {38, 91, 113, 255};
+            case 'M': return {121, 81, 158, 255}; // merchant coat
+            case 'm': return {85, 53, 126, 255};
+            case 'S': return {222, 197, 142, 255}; // merchant apron
+            case 'C': return {74, 54, 41, 255}; // boots
             default: return {0, 0, 0, 0};
             }
         }

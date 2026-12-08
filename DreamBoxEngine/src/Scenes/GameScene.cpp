@@ -1,6 +1,8 @@
 #include "DreamBox/Scenes/GameScene.h"
 #include "DreamBox/Collision.h"
 #include "DreamBox/WorldObjectGameplayBridge.h"
+#include "DreamBox/WorldObjectPhysics.h"
+#include "DreamBox/NpcDialogueController.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -40,8 +42,6 @@ namespace DreamBox
                 ? "Unable to load play-test map."
                 : "Unable to load Level 1; using the default tilemap.");
         }
-        SDL_Log("WorldProps: %zu solid prop(s) enabled for collision/pathfinding",
-                WorldObjectGameplayBridge::SolidCount());
 
         m_tilemap.LoadTileset(renderer);
         const char* basePath = SDL_GetBasePath( );
@@ -86,6 +86,8 @@ namespace DreamBox
             renderer,
             inventoryFontPath
         );
+
+        NpcDialogueController::BeginSession(renderer, inventoryFontPath);
 
 
         std::string texturePath =
@@ -189,6 +191,17 @@ namespace DreamBox
                 m_player.GetCollisionBounds()
             );
 
+            return SceneRequest::None;
+        }
+
+        // NPC conversation has priority over ordinary E interactions and
+        // Escape/pause; while open, freeze movement/navigation safely.
+        if (NpcDialogueController::HandleInput(
+                input, m_player.GetCollisionBounds()))
+        {
+            CancelAutomaticAction();
+            m_interactions.ClearSelection();
+            m_interactions.Update(false, m_player.GetCollisionBounds());
             return SceneRequest::None;
         }
 
@@ -576,10 +589,6 @@ namespace DreamBox
 
         if (m_showCollisionBounds)
         {
-            // Orange outlines show the exact hitboxes used by both
-            // movement collision and click-to-move pathfinding.
-            WorldObjectGameplayBridge::RenderCollisionBounds(renderer);
-
             // Outline the player's visual bounds.
             const SDL_FRect visualBounds =
                 m_player.GetBounds();
@@ -669,6 +678,10 @@ namespace DreamBox
             break;
         }
 
+        // Dialogue is always the final gameplay overlay.
+        if (m_overlayMode == OverlayMode::None)
+            NpcDialogueController::Render(renderer,
+                m_player.GetCollisionBounds());
 
     }
     
@@ -679,7 +692,7 @@ namespace DreamBox
 
         return m_tilemap.CollidesWithWall(hitbox) ||
                m_interactions.CollidesWithSolid(hitbox) ||
-               WorldObjectGameplayBridge::CollidesWithSolid(hitbox);
+               WorldObjectPhysics::CollidesWithSolid(hitbox);
     }
 
     bool GameScene::LoadLevel(int level)
@@ -820,7 +833,7 @@ namespace DreamBox
                 return
                     m_tilemap.CollidesWithWall(candidate) ||
                     m_interactions.CollidesWithSolid(candidate) ||
-                    WorldObjectGameplayBridge::CollidesWithSolid(candidate);
+                    WorldObjectPhysics::CollidesWithSolid(candidate);
             },
         
             // Maximum distance from original click.
@@ -857,7 +870,7 @@ namespace DreamBox
                 return
                     m_tilemap.CollidesWithWall(candidate) ||
                     m_interactions.CollidesWithSolid(candidate) ||
-                    WorldObjectGameplayBridge::CollidesWithSolid(candidate);
+                    WorldObjectPhysics::CollidesWithSolid(candidate);
             }
         );
     }
