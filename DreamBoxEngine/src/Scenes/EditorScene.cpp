@@ -1,4 +1,5 @@
 #include "DreamBox/Scenes/EditorScene.h"
+#include "DreamBox/WorldObjectGameplayBridge.h"
 #include "DreamBox/EditorObjectPalette.h"
 
 #include <SDL3/SDL_filesystem.h>
@@ -820,6 +821,7 @@ namespace DreamBox
             return false;
         }
         m_pendingDiscard = DiscardAction::None;
+        WorldObjectGameplayBridge::QueueEditorPlaytest(m_worldObjects.Objects());
         SDL_Log("EditorScene: launching in-memory playtest (draft preserved)");
         return true;
     }
