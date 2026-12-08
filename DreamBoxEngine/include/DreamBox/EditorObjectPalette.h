@@ -35,7 +35,7 @@ namespace DreamBox
             int hotkey = 0;          // 1..8 for legacy shortcut compatibility
         };
 
-        using Preview = std::function<void(SDL_Renderer*, char, const SDL_FRect&)>;
+        using Preview = std::function<void(SDL_Renderer*, const Entry&, const SDL_FRect&)>;
 
         EditorObjectPalette(SDL_Renderer* renderer,
             const std::string& regularFont,
@@ -45,8 +45,8 @@ namespace DreamBox
         // Replaces the catalog without requiring new buttons or layout code.
         // Pass hundreds/thousands of entries; only the visible page is rendered.
         // NPC entries use category "NPCS" and can include "friendly" or
-        // "hostile" in keywords. They remain non-placeable until the
-        // independent entity layer is implemented (tileMarker = '\0').
+        // "hostile" in keywords. NPC IDs remain disabled until implemented;
+        // six initial prop IDs now use the independent .objects layer.
         void SetEntries(std::vector<Entry> entries);
         const Entry* Get(int index) const;
         int ShortcutIndex(int number) const;

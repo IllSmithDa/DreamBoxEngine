@@ -91,6 +91,7 @@ add_executable(
     src/Collision.cpp
     src/EditorMapIO.cpp
     src/EditorObjectPalette.cpp
+    src/WorldObjectLayer.cpp
     src/Text.cpp
     src/Button.cpp
     src/Texture.cpp
@@ -133,6 +134,8 @@ add_executable(
     include/DreamBox/Scene.h
     include/DreamBox/EditorMapIO.h
     include/DreamBox/EditorObjectPalette.h
+    include/DreamBox/WorldObjectLayer.h
+    include/DreamBox/EditorCombinedHistory.h
     include/DreamBox/Text.h
     include/DreamBox/Button.h
     include/DreamBox/Texture.h
@@ -562,3 +565,13 @@ target_include_directories(
     "${CMAKE_CURRENT_SOURCE_DIR}/include"
 )
 add_test(NAME EditorMapIOTests COMMAND EditorMapIOTests)
+
+# Separate world props (independent from legacy text-map markers).
+add_executable(WorldObjectLayerTests
+    ../tests/WorldObjectLayerTests.cpp
+    src/WorldObjectLayer.cpp
+)
+target_include_directories(WorldObjectLayerTests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(WorldObjectLayerTests PRIVATE SDL3::SDL3)
+add_test(NAME WorldObjectLayerTests COMMAND WorldObjectLayerTests)

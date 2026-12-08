@@ -4,7 +4,8 @@
 #include "DreamBox/Button.h"
 #include "DreamBox/Text.h"
 #include "DreamBox/EditorMapIO.h"
-#include "DreamBox/EditorHistory.h"
+#include "DreamBox/EditorCombinedHistory.h"
+#include "DreamBox/WorldObjectLayer.h"
 #include "DreamBox/EditorSelection.h"
 #include "DreamBox/Texture.h"
 #include "DreamBox/EditorObjectPalette.h"
@@ -162,7 +163,8 @@ namespace DreamBox
         ) const;
 
         Map m_map{};
-        EditorHistory m_history;
+        WorldObjectLayer m_worldObjects;
+        EditorCombinedHistory m_history{m_worldObjects};
 
         enum class CanvasMode { Paint, Select, Paste };
         CanvasMode m_canvasMode = CanvasMode::Paint;
@@ -178,8 +180,10 @@ namespace DreamBox
         std::optional<EditorSelection::Region> m_moveSourceRegion;
         std::optional<EditorSelection::Region> m_moveTargetRegion;
         EditorSelection::Clipboard m_moveClipboard;
+        WorldObjectLayer::Clipboard m_moveObjectClipboard;
 
         EditorSelection::Clipboard m_clipboard;
+        WorldObjectLayer::Clipboard m_objectClipboard;
         std::unique_ptr<Button> m_paintButton;
         std::unique_ptr<Button> m_selectButton;
         std::unique_ptr<Button> m_pasteButton;

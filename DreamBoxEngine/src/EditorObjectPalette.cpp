@@ -2,6 +2,7 @@
 
 #include "DreamBox/Input.h"
 #include "DreamBox/Text.h"
+#include "DreamBox/WorldObjectLayer.h"
 
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_scancode.h>
@@ -52,9 +53,8 @@ namespace DreamBox
             if (text.size() <= max) return text;
             return text.substr(0, max - 3) + "...";
         }
-        // The existing EditorMapIO/Tilemap serialization is character-based.
-        // Additional object types remain browse-only until that format and
-        // gameplay support their IDs. Never write arbitrary new markers.
+        // Legacy markers remain in the text grid. The newer world prop types
+        // use stable IDs in a separate .objects file instead.
         bool IsSupportedTileMarker(char marker)
         {
             switch (marker)
@@ -65,6 +65,15 @@ namespace DreamBox
             default:
                 return false;
             }
+        }
+    }
+
+    namespace
+    {
+        bool IsPlaceable(const EditorObjectPalette::Entry& entry)
+        {
+            return IsSupportedTileMarker(entry.tileMarker) ||
+                WorldObjectLayer::Supports(entry.id);
         }
     }
 
@@ -80,7 +89,13 @@ namespace DreamBox
             {"door", "Wooden Door", "OBJECTS", 'D', {121, 142, 168, 255}, "entrance interaction", 5},
             {"gold", "Gold Pile", "OBJECTS", 'G', {237, 186, 37, 255}, "coins treasure", 6},
             {"exit", "Level Exit", "MARKERS", 'E', {87, 200, 196, 255}, "portal transition", 7},
-            {"erase", "Eraser", "TERRAIN", 'X', {113, 125, 142, 255}, "remove clear", 8}
+            {"erase", "Eraser", "TERRAIN", 'X', {113, 125, 142, 255}, "remove clear", 8},
+            {"tree", "Pine Tree", "OBJECTS", '\0', {55, 146, 80, 255}, "nature evergreen forest", 0},
+            {"boulder", "Boulder", "OBJECTS", '\0', {112, 127, 143, 255}, "rock stone natural", 0},
+            {"barrel", "Wooden Barrel", "OBJECTS", '\0', {179, 116, 55, 255}, "wood container", 0},
+            {"crate", "Wooden Crate", "OBJECTS", '\0', {179, 116, 55, 255}, "box cargo", 0},
+            {"bush", "Bush", "OBJECTS", '\0', {55, 146, 80, 255}, "hedge shrub nature", 0},
+            {"campfire", "Campfire", "OBJECTS", '\0', {255, 180, 44, 255}, "fire campsite flame", 0}
         });
         m_sidebarHint = MakeText("CLICK IMAGE OR BROWSE", 12.0f);
         m_sidebarButton = MakeText("BROWSE OBJECTS", 16.0f, true);
@@ -116,7 +131,7 @@ namespace DreamBox
         m_entries = std::move(entries);
         m_activeIndex = -1;
         for (std::size_t i = 0; i < m_entries.size(); ++i)
-            if (m_entries[i].id == priorId && IsSupportedTileMarker(m_entries[i].tileMarker))
+            if (m_entries[i].id == priorId && IsPlaceable(m_entries[i]))
             {
                 m_activeIndex = static_cast<int>(i);
                 break;
@@ -136,7 +151,7 @@ namespace DreamBox
         {
             m_activeIndex = -1;
             for (std::size_t i = 0; i < m_entries.size(); ++i)
-                if (IsSupportedTileMarker(m_entries[i].tileMarker))
+                if (IsPlaceable(m_entries[i]))
                 {
                     m_activeIndex = static_cast<int>(i);
                     break;
@@ -155,14 +170,14 @@ namespace DreamBox
     int EditorObjectPalette::ShortcutIndex(int number) const
     {
         for (std::size_t i = 0; i < m_entries.size(); ++i)
-            if (m_entries[i].hotkey == number && IsSupportedTileMarker(m_entries[i].tileMarker))
+            if (m_entries[i].hotkey == number && IsPlaceable(m_entries[i]))
                 return static_cast<int>(i);
         return -1;
     }
 
     void EditorObjectPalette::SetActive(int index)
     {
-        if (const Entry* entry = Get(index); entry && IsSupportedTileMarker(entry->tileMarker))
+        if (const Entry* entry = Get(index); entry && IsPlaceable(*entry))
         {
             m_activeIndex = index;
             m_sidebarName = MakeText(Shorten(entry->name, 22), 16.0f, true);
@@ -285,7 +300,7 @@ namespace DreamBox
             const Entry& e = m_entries[m_matches[foundIndex]];
             m_cardLabels[slot] = MakeText(Shorten(e.name, 18), 13.0f, true);
             m_cardCategoryLabels[slot] = MakeText(
-                !IsSupportedTileMarker(e.tileMarker) ? "NOT PLACEABLE" : Shorten(e.category, 16), 10.5f);
+                !IsPlaceable(e) ? "NOT PLACEABLE" : Shorten(e.category, 16), 10.5f);
         }
     }
 
@@ -372,7 +387,7 @@ namespace DreamBox
         if (index >= m_matches.size()) return std::nullopt;
         const int chosen = static_cast<int>(m_matches[index]);
         const Entry* entry = Get(chosen);
-        if (!entry || !IsSupportedTileMarker(entry->tileMarker)) return std::nullopt;
+        if (!entry || !IsPlaceable(*entry)) return std::nullopt;
         SetActive(chosen);
         Close();
         return chosen;
@@ -521,7 +536,7 @@ namespace DreamBox
         if (const Entry* chosen = Current())
         {
             const SDL_FRect previewRect{1073.0f, 272.0f, 60.0f, 60.0f};
-            if (preview) preview(renderer, chosen->tileMarker, previewRect);
+            if (preview) preview(renderer, *chosen, previewRect);
             else Fill(renderer, previewRect,
                 chosen->swatch.r, chosen->swatch.g, chosen->swatch.b);
         }
@@ -621,7 +636,7 @@ namespace DreamBox
                 selected ? 208 : (hovered ? 216 : (keyboard ? 194 : 105)),
                 selected ? 110 : (hovered ? 237 : (keyboard ? 224 : 134)));
             const SDL_FRect swatch{r.x + 11, r.y + 15, 52, 52};
-            if (preview && IsSupportedTileMarker(entry.tileMarker)) preview(renderer, entry.tileMarker, swatch);
+            if (preview && IsPlaceable(entry)) preview(renderer, entry, swatch);
             else Fill(renderer, swatch, entry.swatch.r, entry.swatch.g, entry.swatch.b);
             Outline(renderer, swatch, 19, 27, 36);
             // Center the two text lines as a pair beside the 52x52 preview.
