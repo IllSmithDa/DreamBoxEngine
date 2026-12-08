@@ -1,5 +1,6 @@
 #include "DreamBox/Scenes/GameScene.h"
 #include "DreamBox/Collision.h"
+#include "DreamBox/WorldObjectGameplayBridge.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -23,8 +24,13 @@ namespace DreamBox
             200.0f   // Movement speed unchanged.
         }
     {
-
+        // The grid and world props are two halves of one editor playtest.
+        // Consume the queued props only when launched from the editor.
         m_isPlaytest = playtestMap.has_value();
+        WorldObjectGameplayBridge::BeginGameSession(m_isPlaytest);
+        SDL_Log("GameScene: playtest=%d, world props=%zu",
+                m_isPlaytest ? 1 : 0,
+                WorldObjectGameplayBridge::ObjectCount());
         m_levelLoaded = m_isPlaytest
             ? (m_tilemap.LoadFromGrid(*playtestMap) && ApplyLoadedMap(0))
             : LoadLevel(1);
@@ -491,6 +497,10 @@ namespace DreamBox
         // tile map rendering
         m_tilemap.Render(renderer);
 
+        // Draw world props using game-space tile dimensions (40px), not the
+        // level editor's preview size. Inventory and other overlays remain last.
+        WorldObjectGameplayBridge::Render(renderer);
+
 
         // ----------------------------------
         // Render animated gold pickups
@@ -692,6 +702,16 @@ namespace DreamBox
                 level
             );
             return false;
+        }
+
+        // Load optional level_NN.objects metadata next to the .txt map.
+        // Missing sidecars are supported for older levels. If a sidecar is
+        // malformed, the map stays playable and an error is logged.
+        std::string objectLoadError;
+        if (!WorldObjectGameplayBridge::LoadForMap(mapPath, objectLoadError))
+        {
+            SDL_Log("GameScene: unable to load world objects for level %d: %s",
+                level, objectLoadError.c_str());
         }
 
         return ApplyLoadedMap(level);

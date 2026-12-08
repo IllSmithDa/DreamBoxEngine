@@ -821,8 +821,11 @@ namespace DreamBox
             return false;
         }
         m_pendingDiscard = DiscardAction::None;
+        // Keep unsaved props together with the in-memory tilemap.
+        // Both the Play Test button and F5 pass through this method.
         WorldObjectGameplayBridge::QueueEditorPlaytest(m_worldObjects.Objects());
-        SDL_Log("EditorScene: launching in-memory playtest (draft preserved)");
+        SDL_Log("EditorScene: launching Play Test with %zu world prop(s)",
+                m_worldObjects.Objects().size());
         return true;
     }
 

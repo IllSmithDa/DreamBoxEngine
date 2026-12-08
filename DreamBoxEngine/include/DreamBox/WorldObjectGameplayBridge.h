@@ -3,6 +3,7 @@
 #include "DreamBox/WorldObjectLayer.h"
 #include "DreamBox/Tilemap.h"
 
+#include <SDL3/SDL_log.h>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -10,40 +11,57 @@
 
 namespace DreamBox
 {
-    // Phase 12B: non-owning bridge between the level editor's object snapshots
-    // and the gameplay scene. Intentionally separate from EditorScene/Engine
-    // to minimize changes to existing selection and movement logic.
-    //
-    // All calls are on the SDL main thread. The session is process-local.
+    // A process-local, main-thread-only handoff from the editor to GameScene.
+    // Both scenes include this header; function-local static state is shared
+    // between translation units under C++20's inline function ODR rules.
     class WorldObjectGameplayBridge final
     {
     public:
-        // Called by EditorScene just before returning StartPlaytest.
-        // Un-saved editor objects remain available in the immediate playtest.
         static void QueueEditorPlaytest(WorldObjectLayer::Snapshot objects)
         {
             auto& state = Get();
+            SDL_Log("WorldProps: editor queued %zu object(s) for Play Test",
+                    objects.size());
             state.pending = std::move(objects);
         }
 
-        // Call at the very beginning of GameScene's constructor body,
-        // BEFORE its first LoadLevel() or LoadFromFile() call.
-        static void BeginGameSession()
+        // Crucial: only a GameScene launched with an in-memory playtest map
+        // should consume the editor's snapshot. Normal Play loads sidecars.
+        static void BeginGameSession(bool isPlaytest)
         {
             auto& state = Get();
             state.active.Clear();
-            state.skipFirstMapLoad = state.pending.has_value();
-            if (state.pending)
+            state.skipFirstMapLoad = false;
+
+            if (isPlaytest)
             {
-                state.active.Restore(*state.pending);
-                state.pending.reset();
+                if (state.pending.has_value())
+                {
+                    state.active.Restore(*state.pending);
+                    state.skipFirstMapLoad = true;
+                    SDL_Log("WorldProps: Play Test received %zu object(s)",
+                            state.active.Objects().size());
+                }
+                else
+                {
+                    SDL_Log("WorldProps: Play Test has NO queued snapshot; "
+                            "check that EditorScene.cpp is up to date");
+                }
             }
+            else
+            {
+                SDL_Log("WorldProps: starting normal game; "
+                        "level object sidecar will be loaded");
+            }
+            state.pending.reset();
         }
 
-        // After a successful map-file load, request the matching .objects file.
-        // The initial built-in level opened behind an editor playtest is
-        // deliberately skipped, because the editor's in-memory draft wins.
-        // A later level transition loads its normal file-based sidecar.
+        // Backward compatible with earlier callers of the Phase 12B bridge.
+        static void BeginGameSession()
+        {
+            BeginGameSession(true);
+        }
+
         static bool LoadForMap(const std::filesystem::path& mapPath,
                                std::string& error)
         {
@@ -54,14 +72,24 @@ namespace DreamBox
                 state.skipFirstMapLoad = false;
                 return true;
             }
-            return state.active.Read(mapPath, error);
+            const bool ok = state.active.Read(mapPath, error);
+            if (ok)
+            {
+                SDL_Log("WorldProps: loaded %zu saved object(s)",
+                        state.active.Objects().size());
+            }
+            return ok;
         }
 
-        // Draw after Tilemap::Render(renderer), before the player so that
-        // props occupy the game world's grid coordinates, not editor UI coords.
         static void Render(SDL_Renderer* renderer)
         {
-            Get().active.Render(renderer, 0.0f, 0.0f, Tilemap::TileSize);
+            Get().active.Render(renderer, 0.0f, 0.0f,
+                                static_cast<float>(Tilemap::TileSize));
+        }
+
+        static std::size_t ObjectCount()
+        {
+            return Get().active.Objects().size();
         }
 
         static const WorldObjectLayer::Snapshot& Objects()
