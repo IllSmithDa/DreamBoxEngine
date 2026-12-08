@@ -570,6 +570,7 @@ add_test(NAME EditorMapIOTests COMMAND EditorMapIOTests)
 add_executable(WorldObjectLayerTests
     ../tests/WorldObjectLayerTests.cpp
     src/WorldObjectLayer.cpp
+    src/EditorMapIO.cpp
 )
 target_include_directories(WorldObjectLayerTests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include")
