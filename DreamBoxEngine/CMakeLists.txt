@@ -604,6 +604,7 @@ target_link_libraries(
     Phase13NpcTests
     PRIVATE
     SDL3::SDL3
+    SDL3_ttf::SDL3_ttf
 )
 
 add_test(
