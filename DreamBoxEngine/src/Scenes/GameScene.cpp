@@ -40,6 +40,8 @@ namespace DreamBox
                 ? "Unable to load play-test map."
                 : "Unable to load Level 1; using the default tilemap.");
         }
+        SDL_Log("WorldProps: %zu solid prop(s) enabled for collision/pathfinding",
+                WorldObjectGameplayBridge::SolidCount());
 
         m_tilemap.LoadTileset(renderer);
         const char* basePath = SDL_GetBasePath( );
@@ -574,6 +576,10 @@ namespace DreamBox
 
         if (m_showCollisionBounds)
         {
+            // Orange outlines show the exact hitboxes used by both
+            // movement collision and click-to-move pathfinding.
+            WorldObjectGameplayBridge::RenderCollisionBounds(renderer);
+
             // Outline the player's visual bounds.
             const SDL_FRect visualBounds =
                 m_player.GetBounds();
@@ -672,7 +678,8 @@ namespace DreamBox
             m_player.GetCollisionBounds();
 
         return m_tilemap.CollidesWithWall(hitbox) ||
-               m_interactions.CollidesWithSolid(hitbox);
+               m_interactions.CollidesWithSolid(hitbox) ||
+               WorldObjectGameplayBridge::CollidesWithSolid(hitbox);
     }
 
     bool GameScene::LoadLevel(int level)
@@ -812,7 +819,8 @@ namespace DreamBox
             {
                 return
                     m_tilemap.CollidesWithWall(candidate) ||
-                    m_interactions.CollidesWithSolid(candidate);
+                    m_interactions.CollidesWithSolid(candidate) ||
+                    WorldObjectGameplayBridge::CollidesWithSolid(candidate);
             },
         
             // Maximum distance from original click.
@@ -848,7 +856,8 @@ namespace DreamBox
             {
                 return
                     m_tilemap.CollidesWithWall(candidate) ||
-                    m_interactions.CollidesWithSolid(candidate);
+                    m_interactions.CollidesWithSolid(candidate) ||
+                    WorldObjectGameplayBridge::CollidesWithSolid(candidate);
             }
         );
     }

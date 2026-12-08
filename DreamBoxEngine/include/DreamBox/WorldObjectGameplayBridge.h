@@ -1,6 +1,7 @@
 #pragma once
 
 #include "DreamBox/WorldObjectLayer.h"
+#include "DreamBox/WorldObjectCollision.h"
 #include "DreamBox/Tilemap.h"
 
 #include <SDL3/SDL_log.h>
@@ -85,6 +86,28 @@ namespace DreamBox
         {
             Get().active.Render(renderer, 0.0f, 0.0f,
                                 static_cast<float>(Tilemap::TileSize));
+        }
+
+        // Runtime collision is always queried against the currently active
+        // playtest snapshot or the loaded .objects sidecar.  No editor-space
+        // coordinates or additional copies are involved.
+        static bool CollidesWithSolid(const SDL_FRect& candidate)
+        {
+            return WorldObjectCollision::CollidesWithSolid(
+                Get().active.Objects(), candidate,
+                static_cast<float>(Tilemap::TileSize));
+        }
+
+        static std::size_t SolidCount()
+        {
+            return WorldObjectCollision::SolidCount(Get().active.Objects());
+        }
+
+        static void RenderCollisionBounds(SDL_Renderer* renderer)
+        {
+            WorldObjectCollision::DrawDebug(
+                renderer, Get().active.Objects(),
+                static_cast<float>(Tilemap::TileSize));
         }
 
         static std::size_t ObjectCount()
