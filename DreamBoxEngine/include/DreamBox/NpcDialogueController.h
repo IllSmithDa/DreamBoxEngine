@@ -41,10 +41,11 @@ namespace DreamBox
             state.lineTwo.reset();
             state.hint.reset();
             state.talkHint.reset();
+            state.closeHovered = false;
             if (renderer && !fontPath.empty())
             {
                 state.hint = std::make_unique<Text>(renderer, fontPath, 16.0f,
-                    "E / ENTER / ESC - Close dialogue");
+                    "E / ENTER / ESC or click X to close");
                 state.talkHint = std::make_unique<Text>(renderer, fontPath,
                     13.0f, "E - TALK");
             }
@@ -78,6 +79,7 @@ namespace DreamBox
             if (state.open || !IsWithinTalkingDistance(npc, player))
                 return false;
             state.open = true;
+            state.closeHovered = false;
             if (npc.type == "shopkeeper")
             {
                 SetLine(state, "SHOPKEEPER", "Welcome to my shop, traveler!",
@@ -99,10 +101,29 @@ namespace DreamBox
             State& state = Get();
             if (state.open)
             {
-                if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE) ||
+                // Modal input is always consumed, even for clicks outside the
+                // close button. A click must never become a move-to command
+                // or accidentally start another conversation in this frame.
+                const SDL_FPoint cursor{input.GetMouseX(), input.GetMouseY()};
+                state.closeHovered = SDL_PointInRectFloat(
+                    &cursor, &CloseButtonBounds);
+
+                bool clickedClose = false;
+                if (input.WasPointPressed())
+                {
+                    const SDL_FPoint click = input.GetPointPosition();
+                    clickedClose = SDL_PointInRectFloat(
+                        &click, &CloseButtonBounds);
+                }
+
+                if (clickedClose ||
+                    input.IsKeyPressed(SDL_SCANCODE_ESCAPE) ||
                     input.IsKeyPressed(SDL_SCANCODE_RETURN) ||
                     input.IsKeyPressed(SDL_SCANCODE_E))
+                {
                     state.open = false;
+                    state.closeHovered = false;
+                }
                 return true;
             }
             if (!input.IsKeyPressed(SDL_SCANCODE_E)) return false;
@@ -158,6 +179,27 @@ namespace DreamBox
             SDL_SetRenderDrawColor(renderer, 124, 158, 191, 255);
             SDL_RenderRect(renderer, &panel);
 
+            // Mouse-accessible close button in the dialogue header.
+            // Deliberately drawn with SDL primitives: no new sprite,
+            // texture, font glyph or CMake dependency is needed.
+            SDL_SetRenderDrawColor(renderer,
+                state.closeHovered ? 79 : 51,
+                state.closeHovered ? 105 : 72,
+                state.closeHovered ? 135 : 95, 255);
+            SDL_RenderFillRect(renderer, &CloseButtonBounds);
+            SDL_SetRenderDrawColor(renderer,
+                state.closeHovered ? 204 : 122,
+                state.closeHovered ? 222 : 155,
+                state.closeHovered ? 242 : 189, 255);
+            SDL_RenderRect(renderer, &CloseButtonBounds);
+            SDL_SetRenderDrawColor(renderer, 234, 241, 248, 255);
+            const float cx = CloseButtonBounds.x + CloseButtonBounds.w * 0.5f;
+            const float cy = CloseButtonBounds.y + CloseButtonBounds.h * 0.5f;
+            SDL_RenderLine(renderer, cx - 5.5f, cy - 5.5f,
+                            cx + 5.5f, cy + 5.5f);
+            SDL_RenderLine(renderer, cx + 5.5f, cy - 5.5f,
+                            cx - 5.5f, cy + 5.5f);
+
             SDL_SetRenderDrawColor(renderer, 84, 119, 155, 255);
             SDL_RenderLine(renderer, 126.0f, 524.0f, 1152.0f, 524.0f);
             if (state.name) state.name->RenderCentered(renderer, 640.0f, 489.0f);
@@ -168,9 +210,15 @@ namespace DreamBox
         }
 
     private:
+        // Inside the 1280x720 dialogue layout, above the header divider.
+        inline static constexpr SDL_FRect CloseButtonBounds{
+            1124.0f, 483.0f, 38.0f, 30.0f
+        };
+
         struct State
         {
             bool open = false;
+            bool closeHovered = false;
             SDL_Renderer* renderer = nullptr;
             std::string fontPath;
             std::unique_ptr<Text> name;
