@@ -4,6 +4,7 @@
 #include "DreamBox/Text.h"
 #include "DreamBox/Tilemap.h"
 #include "DreamBox/WorldObjectGameplayBridge.h"
+#include "DreamBox/NpcConversationModel.h"
 
 #include <SDL3/SDL_blendmode.h>
 #include <SDL3/SDL_rect.h>
@@ -11,6 +12,7 @@
 #include <SDL3/SDL_scancode.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <string>
@@ -18,9 +20,8 @@
 
 namespace DreamBox
 {
-    // Phase 13: a small, header-only friendly NPC dialogue system. It does
-    // not mutate world objects, write new map formats or require CMake edits.
-    // The controller is scoped to the current GameScene by BeginSession().
+    // Phase 13C: mouse/keyboard choice menus and a testable village task.
+    // Still header-only: no extra SDL source or runtime asset is required.
     class NpcDialogueController final
     {
     public:
@@ -32,31 +33,44 @@ namespace DreamBox
         static void BeginSession(SDL_Renderer* renderer,
                                  const std::string& fontPath)
         {
-            State& state = Get();
-            state.open = false;
-            state.renderer = renderer;
-            state.fontPath = fontPath;
-            state.name.reset();
-            state.lineOne.reset();
-            state.lineTwo.reset();
-            state.hint.reset();
-            state.talkHint.reset();
-            state.closeHovered = false;
+            State& s = Get();
+            s.model.Reset();
+            s.goldCount = 0;
+            s.renderer = renderer;
+            s.fontPath = fontPath;
+            s.title.reset();
+            s.first.reset();
+            s.second.reset();
+            s.hint.reset();
+            s.talkHint.reset();
+            for (auto& label : s.choices) label.reset();
+            s.selected = 0;
+            s.hovered = -1;
+            s.closeHovered = false;
             if (renderer && !fontPath.empty())
             {
-                state.hint = std::make_unique<Text>(renderer, fontPath, 16.0f,
-                    "E / ENTER / ESC or click X to close");
-                state.talkHint = std::make_unique<Text>(renderer, fontPath,
+                s.hint = std::make_unique<Text>(renderer, fontPath, 14.0f,
+                    "UP/DOWN: choose | ENTER: select | E/ESC: close | Mouse: click");
+                s.talkHint = std::make_unique<Text>(renderer, fontPath,
                     13.0f, "E - TALK");
             }
         }
 
-        static bool IsOpen() { return Get().open; }
+        static void SetGoldCount(int count)
+        {
+            State& s = Get();
+            const int normalized = std::max(0, count);
+            if (s.goldCount != normalized)
+            {
+                s.goldCount = normalized;
+                s.model.SetGold(normalized);
+                if (s.model.IsOpen()) RefreshView(s);
+            }
+        }
 
+        static bool IsOpen() { return Get().model.IsOpen(); }
         static constexpr float TalkingDistance = 58.0f;
 
-        // Edge-to-edge range, matching the original E-interaction behavior.
-        // No conversation can open from across a wall or from far away.
         static bool IsWithinTalkingDistance(const WorldObject& npc,
                                             const SDL_FRect& player)
         {
@@ -70,78 +84,104 @@ namespace DreamBox
             return dx * dx + dy * dy <= TalkingDistance * TalkingDistance;
         }
 
-        // Exact-object dialogue entry point for an auto-approach target. E
-        // still uses NearestNpc() below for convenient keyboard interaction.
         static bool TryOpenForNpc(const WorldObject& npc,
                                   const SDL_FRect& player)
         {
-            State& state = Get();
-            if (state.open || !IsWithinTalkingDistance(npc, player))
+            State& s = Get();
+            if (s.model.IsOpen() || !IsWithinTalkingDistance(npc, player))
                 return false;
-            state.open = true;
-            state.closeHovered = false;
-            if (npc.type == "shopkeeper")
-            {
-                SetLine(state, "SHOPKEEPER", "Welcome to my shop, traveler!",
-                    "Trading will be available in a future update.");
-            }
-            else
-            {
-                SetLine(state, "VILLAGER", "Hello there! Welcome to our village.",
-                    "It's good to see another adventurer around.");
-            }
+            if (!s.model.Open(npc.type, npc.id, s.goldCount)) return false;
+            s.closeHovered = false;
+            s.hovered = -1;
+            s.selected = 0;
+            RefreshView(s);
             return true;
         }
 
-        // Called after pause and inventory handlers but BEFORE the normal
-        // Escape / E interactions. true means input was consumed and gameplay
-        // should not move the player or trigger chest/door interactions.
+        // When dialogue is open EVERY input frame is consumed. In particular,
+        // a click on a choice or X must never escape to floor navigation.
         static bool HandleInput(const Input& input, const SDL_FRect& player)
         {
-            State& state = Get();
-            if (state.open)
+            State& s = Get();
+            if (s.model.IsOpen())
             {
-                // Modal input is always consumed, even for clicks outside the
-                // close button. A click must never become a move-to command
-                // or accidentally start another conversation in this frame.
                 const SDL_FPoint cursor{input.GetMouseX(), input.GetMouseY()};
-                state.closeHovered = SDL_PointInRectFloat(
-                    &cursor, &CloseButtonBounds);
+                s.closeHovered = SDL_PointInRectFloat(&cursor, &CloseButtonBounds);
+                const int count = static_cast<int>(s.model.CurrentView().choices.size());
 
-                bool clickedClose = false;
+                if (input.WasMouseMoved())
+                {
+                    s.hovered = -1;
+                    for (int i = 0; i < count; ++i)
+                    {
+                        const SDL_FRect bounds = OptionBounds(i, count);
+                        if (SDL_PointInRectFloat(&cursor, &bounds))
+                        {
+                            s.hovered = i;
+                            break;
+                        }
+                    }
+                }
+
+                if (input.IsKeyPressed(SDL_SCANCODE_UP) && count > 0)
+                {
+                    s.selected = (s.selected + count - 1) % count;
+                    s.hovered = -1;
+                }
+                if (input.IsKeyPressed(SDL_SCANCODE_DOWN) && count > 0)
+                {
+                    s.selected = (s.selected + 1) % count;
+                    s.hovered = -1;
+                }
+
                 if (input.WasPointPressed())
                 {
                     const SDL_FPoint click = input.GetPointPosition();
-                    clickedClose = SDL_PointInRectFloat(
-                        &click, &CloseButtonBounds);
+                    if (SDL_PointInRectFloat(&click, &CloseButtonBounds))
+                    {
+                        s.model.Close();
+                        return true;
+                    }
+                    for (int i = 0; i < count; ++i)
+                    {
+                        const SDL_FRect bounds = OptionBounds(i, count);
+                        if (SDL_PointInRectFloat(&click, &bounds))
+                        {
+                            Activate(s, i);
+                            return true;
+                        }
+                    }
+                    // Clicking outside the choices is still modal input.
+                    return true;
                 }
 
-                if (clickedClose ||
-                    input.IsKeyPressed(SDL_SCANCODE_ESCAPE) ||
-                    input.IsKeyPressed(SDL_SCANCODE_RETURN) ||
+                if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE) ||
                     input.IsKeyPressed(SDL_SCANCODE_E))
                 {
-                    state.open = false;
-                    state.closeHovered = false;
+                    s.model.Close();
+                    return true;
+                }
+                if (input.IsKeyPressed(SDL_SCANCODE_RETURN))
+                {
+                    Activate(s, s.selected);
+                    return true;
                 }
                 return true;
             }
+
             if (!input.IsKeyPressed(SDL_SCANCODE_E)) return false;
-
             const WorldObject* nearest = NearestNpc(player);
-            if (!nearest) return false;
-
-            return TryOpenForNpc(*nearest, player);
+            return nearest && TryOpenForNpc(*nearest, player);
         }
 
         static void Render(SDL_Renderer* renderer, const SDL_FRect& player)
         {
-            State& state = Get();
+            State& s = Get();
             if (!renderer) return;
-            if (!state.open)
+            if (!s.model.IsOpen())
             {
                 const WorldObject* npc = NearestNpc(player);
-                if (npc && state.talkHint)
+                if (npc && s.talkHint)
                 {
                     const float size = static_cast<float>(Tilemap::TileSize);
                     const float centerX = (static_cast<float>(npc->x) + 0.5f) * size;
@@ -149,89 +189,147 @@ namespace DreamBox
                         static_cast<float>(npc->y) * size - 24.0f);
                     const SDL_FRect background{centerX - 43.0f, top - 3.0f,
                         86.0f, 20.0f};
-                    SDL_BlendMode previous = SDL_BLENDMODE_NONE;
-                    SDL_GetRenderDrawBlendMode(renderer, &previous);
+                    SDL_BlendMode old = SDL_BLENDMODE_NONE;
+                    SDL_GetRenderDrawBlendMode(renderer, &old);
                     SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-                    SDL_SetRenderDrawColor(renderer, 15, 23, 31, 217);
-                    SDL_RenderFillRect(renderer, &background);
-                    SDL_SetRenderDrawColor(renderer, 124, 158, 191, 255);
-                    SDL_RenderRect(renderer, &background);
-                    state.talkHint->RenderCentered(renderer, centerX, top);
-                    SDL_SetRenderDrawBlendMode(renderer, previous);
+                    Fill(renderer, background, 15, 23, 31, 217);
+                    Outline(renderer, background, 124, 158, 191);
+                    s.talkHint->RenderCentered(renderer, centerX, top);
+                    SDL_SetRenderDrawBlendMode(renderer, old);
                 }
                 return;
             }
 
-            SDL_BlendMode previous = SDL_BLENDMODE_NONE;
-            SDL_GetRenderDrawBlendMode(renderer, &previous);
+            SDL_BlendMode old = SDL_BLENDMODE_NONE;
+            SDL_GetRenderDrawBlendMode(renderer, &old);
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
+            Fill(renderer, {0.0f, 0.0f, 1280.0f, 720.0f}, 0, 0, 0, 120);
+            Fill(renderer, {94.0f, 327.0f, 1092.0f, 379.0f}, 9, 14, 22, 240);
+            Fill(renderer, PanelBounds, 31, 43, 59);
+            Outline(renderer, PanelBounds, 124, 158, 191);
 
-            SDL_SetRenderDrawColor(renderer, 0, 0, 0, 100);
-            const SDL_FRect backdrop{0.0f, 0.0f, 1280.0f, 720.0f};
-            SDL_RenderFillRect(renderer, &backdrop);
-
-            const SDL_FRect shadow{94.0f, 479.0f, 1092.0f, 198.0f};
-            SDL_SetRenderDrawColor(renderer, 9, 14, 22, 240);
-            SDL_RenderFillRect(renderer, &shadow);
-            const SDL_FRect panel{100.0f, 472.0f, 1080.0f, 194.0f};
-            SDL_SetRenderDrawColor(renderer, 31, 43, 59, 255);
-            SDL_RenderFillRect(renderer, &panel);
-            SDL_SetRenderDrawColor(renderer, 124, 158, 191, 255);
-            SDL_RenderRect(renderer, &panel);
-
-            // Mouse-accessible close button in the dialogue header.
-            // Deliberately drawn with SDL primitives: no new sprite,
-            // texture, font glyph or CMake dependency is needed.
-            SDL_SetRenderDrawColor(renderer,
-                state.closeHovered ? 79 : 51,
-                state.closeHovered ? 105 : 72,
-                state.closeHovered ? 135 : 95, 255);
-            SDL_RenderFillRect(renderer, &CloseButtonBounds);
-            SDL_SetRenderDrawColor(renderer,
-                state.closeHovered ? 204 : 122,
-                state.closeHovered ? 222 : 155,
-                state.closeHovered ? 242 : 189, 255);
-            SDL_RenderRect(renderer, &CloseButtonBounds);
+            Fill(renderer, CloseButtonBounds,
+                 s.closeHovered ? 79 : 51,
+                 s.closeHovered ? 105 : 72,
+                 s.closeHovered ? 135 : 95);
+            Outline(renderer, CloseButtonBounds,
+                    s.closeHovered ? 204 : 122,
+                    s.closeHovered ? 222 : 155,
+                    s.closeHovered ? 242 : 189);
             SDL_SetRenderDrawColor(renderer, 234, 241, 248, 255);
             const float cx = CloseButtonBounds.x + CloseButtonBounds.w * 0.5f;
             const float cy = CloseButtonBounds.y + CloseButtonBounds.h * 0.5f;
             SDL_RenderLine(renderer, cx - 5.5f, cy - 5.5f,
-                            cx + 5.5f, cy + 5.5f);
+                           cx + 5.5f, cy + 5.5f);
             SDL_RenderLine(renderer, cx + 5.5f, cy - 5.5f,
-                            cx - 5.5f, cy + 5.5f);
+                           cx - 5.5f, cy + 5.5f);
 
             SDL_SetRenderDrawColor(renderer, 84, 119, 155, 255);
-            SDL_RenderLine(renderer, 126.0f, 524.0f, 1152.0f, 524.0f);
-            if (state.name) state.name->RenderCentered(renderer, 640.0f, 489.0f);
-            if (state.lineOne) state.lineOne->RenderCentered(renderer, 640.0f, 542.0f);
-            if (state.lineTwo) state.lineTwo->RenderCentered(renderer, 640.0f, 574.0f);
-            if (state.hint) state.hint->RenderCentered(renderer, 640.0f, 634.0f);
-            SDL_SetRenderDrawBlendMode(renderer, previous);
+            SDL_RenderLine(renderer, 126.0f, 388.0f, 1152.0f, 388.0f);
+            if (s.title) s.title->RenderCentered(renderer, 640.0f, 352.0f);
+            if (s.first) s.first->RenderCentered(renderer, 640.0f, 408.0f);
+            if (s.second) s.second->RenderCentered(renderer, 640.0f, 438.0f);
+
+            const int count = static_cast<int>(s.model.CurrentView().choices.size());
+            for (int i = 0; i < count; ++i)
+            {
+                const SDL_FRect bounds = OptionBounds(i, count);
+                const bool active = i == (s.hovered >= 0 ? s.hovered : s.selected);
+                Fill(renderer, bounds,
+                     active ? 58 : 41,
+                     active ? 85 : 61,
+                     active ? 111 : 82);
+                Outline(renderer, bounds,
+                        active ? 229 : 92,
+                        active ? 184 : 119,
+                        active ? 98 : 148);
+                if (s.choices[static_cast<std::size_t>(i)])
+                    s.choices[static_cast<std::size_t>(i)]->RenderCentered(
+                        renderer, bounds.x + bounds.w / 2.0f, bounds.y + 11.0f);
+            }
+            if (s.hint) s.hint->RenderCentered(renderer, 640.0f, 665.0f);
+            SDL_SetRenderDrawBlendMode(renderer, old);
         }
 
     private:
-        // Inside the 1280x720 dialogue layout, above the header divider.
-        inline static constexpr SDL_FRect CloseButtonBounds{
-            1124.0f, 483.0f, 38.0f, 30.0f
-        };
+        inline static constexpr SDL_FRect PanelBounds{100.0f, 321.0f,
+                                                      1080.0f, 379.0f};
+        inline static constexpr SDL_FRect CloseButtonBounds{1124.0f, 332.0f,
+                                                            38.0f, 30.0f};
 
         struct State
         {
-            bool open = false;
+            NpcConversationModel model;
+            int goldCount = 0;
+            int selected = 0;
+            int hovered = -1;
             bool closeHovered = false;
             SDL_Renderer* renderer = nullptr;
             std::string fontPath;
-            std::unique_ptr<Text> name;
-            std::unique_ptr<Text> lineOne;
-            std::unique_ptr<Text> lineTwo;
+            std::unique_ptr<Text> title;
+            std::unique_ptr<Text> first;
+            std::unique_ptr<Text> second;
             std::unique_ptr<Text> hint;
             std::unique_ptr<Text> talkHint;
+            std::array<std::unique_ptr<Text>, 3> choices{};
         };
+
+        static SDL_FRect OptionBounds(int i, int count)
+        {
+            // Center shorter lists vertically in a fixed three-button area.
+            const float firstY = 496.0f + static_cast<float>(3 - count) * 23.0f;
+            return {340.0f, firstY + static_cast<float>(i) * 47.0f,
+                    600.0f, 38.0f};
+        }
+
+        static void Fill(SDL_Renderer* r, const SDL_FRect& rect,
+                         Uint8 red, Uint8 green, Uint8 blue, Uint8 alpha = 255)
+        {
+            SDL_SetRenderDrawColor(r, red, green, blue, alpha);
+            SDL_RenderFillRect(r, &rect);
+        }
+
+        static void Outline(SDL_Renderer* r, const SDL_FRect& rect,
+                            Uint8 red, Uint8 green, Uint8 blue)
+        {
+            SDL_SetRenderDrawColor(r, red, green, blue, 255);
+            SDL_RenderRect(r, &rect);
+        }
 
         static State& Get()
         {
             static State state;
             return state;
+        }
+
+        static void RefreshView(State& s)
+        {
+            s.selected = 0;
+            s.hovered = -1;
+            s.title.reset();
+            s.first.reset();
+            s.second.reset();
+            for (auto& label : s.choices) label.reset();
+            if (!s.renderer || s.fontPath.empty()) return;
+            const auto view = s.model.CurrentView();
+            s.title = std::make_unique<Text>(s.renderer, s.fontPath,
+                                           22.0f, view.title);
+            s.first = std::make_unique<Text>(s.renderer, s.fontPath,
+                                           17.0f, view.first);
+            s.second = std::make_unique<Text>(s.renderer, s.fontPath,
+                                            17.0f, view.second);
+            const auto count = std::min(view.choices.size(), s.choices.size());
+            for (std::size_t i = 0; i < count; ++i)
+                s.choices[i] = std::make_unique<Text>(
+                    s.renderer, s.fontPath, 16.0f, view.choices[i].label);
+        }
+
+        static void Activate(State& s, int index)
+        {
+            if (index < 0) return;
+            if (s.model.Choose(static_cast<std::size_t>(index)) &&
+                s.model.IsOpen())
+                RefreshView(s);
         }
 
         static const WorldObject* NearestNpc(const SDL_FRect& player)
@@ -255,18 +353,6 @@ namespace DreamBox
                 }
             }
             return nearest;
-        }
-
-        static void SetLine(State& state, const std::string& name,
-                            const std::string& first, const std::string& second)
-        {
-            if (!state.renderer || state.fontPath.empty()) return;
-            state.name = std::make_unique<Text>(
-                state.renderer, state.fontPath, 23.0f, name);
-            state.lineOne = std::make_unique<Text>(
-                state.renderer, state.fontPath, 18.0f, first);
-            state.lineTwo = std::make_unique<Text>(
-                state.renderer, state.fontPath, 18.0f, second);
         }
     };
 }

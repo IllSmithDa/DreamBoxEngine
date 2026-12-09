@@ -197,6 +197,10 @@ namespace DreamBox
             return SceneRequest::None;
         }
 
+        // Keep quest progress and merchant information synchronized with the
+        // existing inventory. No new currency ledger is introduced.
+        NpcDialogueController::SetGoldCount(m_inventory.Count(ItemId::GoldCoin));
+
         // NPC conversation has priority over ordinary E interactions and
         // Escape/pause; while open, freeze movement/navigation safely.
         if (NpcDialogueController::HandleInput(

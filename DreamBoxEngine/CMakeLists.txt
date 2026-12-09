@@ -139,6 +139,7 @@ add_executable(
     include/DreamBox/WorldObjectPhysics.h
     include/DreamBox/NpcDialogueController.h
     include/DreamBox/NpcApproachController.h
+    include/DreamBox/NpcConversationModel.h
     include/DreamBox/EditorCombinedHistory.h
     include/DreamBox/Text.h
     include/DreamBox/Button.h
@@ -612,4 +613,18 @@ add_test(
     NAME Phase13NpcTests
     COMMAND Phase13NpcTests
 )
+endif()
+
+# ==================================
+# Phase 13C: Branching NPC Conversations
+# ==================================
+# The story model uses standard C++ only and can be tested without SDL.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase13ConversationTests.cpp")
+    add_executable(
+        Phase13ConversationTests
+        ../tests/Phase13ConversationTests.cpp
+    )
+    target_include_directories(Phase13ConversationTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase13ConversationTests COMMAND Phase13ConversationTests)
 endif()
