@@ -17,6 +17,7 @@
 #include <memory>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 namespace DreamBox
 {
@@ -46,6 +47,7 @@ namespace DreamBox
             for (auto& label : s.choices) label.reset();
             s.selected = 0;
             s.hovered = -1;
+            s.selectedByNpc.clear();
             s.closeHovered = false;
             if (renderer && !fontPath.empty())
             {
@@ -118,6 +120,10 @@ namespace DreamBox
                         if (SDL_PointInRectFloat(&cursor, &bounds))
                         {
                             s.hovered = i;
+                            // Mouse and keyboard share a single selection.
+                            // Moving away does not reset the last selection.
+                            s.selected = i;
+                            RememberSelection(s);
                             break;
                         }
                     }
@@ -127,11 +133,13 @@ namespace DreamBox
                 {
                     s.selected = (s.selected + count - 1) % count;
                     s.hovered = -1;
+                    RememberSelection(s);
                 }
                 if (input.IsKeyPressed(SDL_SCANCODE_DOWN) && count > 0)
                 {
                     s.selected = (s.selected + 1) % count;
                     s.hovered = -1;
+                    RememberSelection(s);
                 }
 
                 if (input.WasPointPressed())
@@ -234,7 +242,7 @@ namespace DreamBox
             for (int i = 0; i < count; ++i)
             {
                 const SDL_FRect bounds = OptionBounds(i, count);
-                const bool active = i == (s.hovered >= 0 ? s.hovered : s.selected);
+                const bool active = i == s.selected;
                 Fill(renderer, bounds,
                      active ? 58 : 41,
                      active ? 85 : 61,
@@ -263,6 +271,12 @@ namespace DreamBox
             int goldCount = 0;
             int selected = 0;
             int hovered = -1;
+            // Store the last focused option per NPC and conversation page.
+            // A return to the greeting restores the choice used to enter it.
+            static constexpr std::size_t PageCount =
+                static_cast<std::size_t>(NpcConversationModel::Page::MerchantAdvice) + 1;
+            std::unordered_map<std::uint64_t, std::array<int, PageCount>>
+                selectedByNpc;
             bool closeHovered = false;
             SDL_Renderer* renderer = nullptr;
             std::string fontPath;
@@ -302,16 +316,33 @@ namespace DreamBox
             return state;
         }
 
+        static std::size_t PageIndex(const State& s)
+        {
+            return static_cast<std::size_t>(s.model.CurrentPage());
+        }
+
+        static void RememberSelection(State& s)
+        {
+            if (!s.model.IsOpen()) return;
+            s.selectedByNpc[s.model.NpcId()][PageIndex(s)] = s.selected;
+        }
+
         static void RefreshView(State& s)
         {
-            s.selected = 0;
+            // Do not reset to the first choice on every page transition.
+            // Keep each page's last selection, independently for each NPC.
+            const auto view = s.model.CurrentView();
+            const auto& remembered = s.selectedByNpc[s.model.NpcId()];
+            const int choiceCount = static_cast<int>(view.choices.size());
+            s.selected = choiceCount > 0
+                ? std::clamp(remembered[PageIndex(s)], 0, choiceCount - 1)
+                : -1;
             s.hovered = -1;
             s.title.reset();
             s.first.reset();
             s.second.reset();
             for (auto& label : s.choices) label.reset();
             if (!s.renderer || s.fontPath.empty()) return;
-            const auto view = s.model.CurrentView();
             s.title = std::make_unique<Text>(s.renderer, s.fontPath,
                                            22.0f, view.title);
             s.first = std::make_unique<Text>(s.renderer, s.fontPath,
@@ -326,10 +357,14 @@ namespace DreamBox
 
         static void Activate(State& s, int index)
         {
-            if (index < 0) return;
+            if (index < 0 ||
+                index >= static_cast<int>(s.model.CurrentView().choices.size()))
+                return;
+            s.selected = index;
+            RememberSelection(s); // Save the page we're leaving.
             if (s.model.Choose(static_cast<std::size_t>(index)) &&
                 s.model.IsOpen())
-                RefreshView(s);
+                RefreshView(s);  // Restore the destination page's selection.
         }
 
         static const WorldObject* NearestNpc(const SDL_FRect& player)

@@ -58,6 +58,8 @@ namespace DreamBox
         }
 
         bool IsOpen() const { return m_isOpen; }
+        // Expose the active page for UI selection restoration.
+        Page CurrentPage() const { return m_page; }
         void Close() { m_isOpen = false; }
         void SetGold(int count) { m_gold = std::max(0, count); }
         int Gold() const { return m_gold; }
