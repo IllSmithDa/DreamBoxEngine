@@ -52,6 +52,45 @@ namespace DreamBox
 
         static bool IsOpen() { return Get().open; }
 
+        static constexpr float TalkingDistance = 58.0f;
+
+        // Edge-to-edge range, matching the original E-interaction behavior.
+        // No conversation can open from across a wall or from far away.
+        static bool IsWithinTalkingDistance(const WorldObject& npc,
+                                            const SDL_FRect& player)
+        {
+            if (!IsNpc(npc.type)) return false;
+            const float size = static_cast<float>(Tilemap::TileSize);
+            const SDL_FRect rect{npc.x * size, npc.y * size, size, size};
+            const float dx = std::max({rect.x - (player.x + player.w),
+                                       player.x - (rect.x + rect.w), 0.0f});
+            const float dy = std::max({rect.y - (player.y + player.h),
+                                       player.y - (rect.y + rect.h), 0.0f});
+            return dx * dx + dy * dy <= TalkingDistance * TalkingDistance;
+        }
+
+        // Exact-object dialogue entry point for an auto-approach target. E
+        // still uses NearestNpc() below for convenient keyboard interaction.
+        static bool TryOpenForNpc(const WorldObject& npc,
+                                  const SDL_FRect& player)
+        {
+            State& state = Get();
+            if (state.open || !IsWithinTalkingDistance(npc, player))
+                return false;
+            state.open = true;
+            if (npc.type == "shopkeeper")
+            {
+                SetLine(state, "SHOPKEEPER", "Welcome to my shop, traveler!",
+                    "Trading will be available in a future update.");
+            }
+            else
+            {
+                SetLine(state, "VILLAGER", "Hello there! Welcome to our village.",
+                    "It's good to see another adventurer around.");
+            }
+            return true;
+        }
+
         // Called after pause and inventory handlers but BEFORE the normal
         // Escape / E interactions. true means input was consumed and gameplay
         // should not move the player or trigger chest/door interactions.
@@ -71,18 +110,7 @@ namespace DreamBox
             const WorldObject* nearest = NearestNpc(player);
             if (!nearest) return false;
 
-            state.open = true;
-            if (nearest->type == "shopkeeper")
-            {
-                SetLine(state, "SHOPKEEPER", "Welcome to my shop, traveler!",
-                    "Trading will be available in a future update.");
-            }
-            else
-            {
-                SetLine(state, "VILLAGER", "Hello there! Welcome to our village.",
-                    "It's good to see another adventurer around.");
-            }
-            return true;
+            return TryOpenForNpc(*nearest, player);
         }
 
         static void Render(SDL_Renderer* renderer, const SDL_FRect& player)
@@ -161,7 +189,7 @@ namespace DreamBox
         static const WorldObject* NearestNpc(const SDL_FRect& player)
         {
             const WorldObject* nearest = nullptr;
-            float bestDistanceSquared = 58.0f * 58.0f;
+            float bestDistanceSquared = TalkingDistance * TalkingDistance;
             const float size = static_cast<float>(Tilemap::TileSize);
             for (const WorldObject& object : WorldObjectGameplayBridge::Objects())
             {

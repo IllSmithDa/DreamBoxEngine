@@ -3,6 +3,7 @@
 #include "DreamBox/WorldObjectGameplayBridge.h"
 #include "DreamBox/WorldObjectPhysics.h"
 #include "DreamBox/NpcDialogueController.h"
+#include "DreamBox/NpcApproachController.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -30,6 +31,7 @@ namespace DreamBox
         // Consume the queued props only when launched from the editor.
         m_isPlaytest = playtestMap.has_value();
         WorldObjectGameplayBridge::BeginGameSession(m_isPlaytest);
+        NpcApproachController::Cancel(); // new level/session, no stale target
         SDL_Log("GameScene: playtest=%d, world props=%zu",
                 m_isPlaytest ? 1 : 0,
                 WorldObjectGameplayBridge::ObjectCount());
@@ -124,8 +126,9 @@ namespace DreamBox
         // Stop navigation.
         CancelMovePath();
 
-        // Discard the requested action.
+        // Discard the requested action and any pending NPC conversation.
         m_pendingAction = PendingAction::None;
+        NpcApproachController::Cancel();
     }
 
     SceneRequest GameScene::Update(
@@ -345,6 +348,35 @@ namespace DreamBox
 
 
         // ----------------------------------
+        // Click-to-approach NPC conversation
+        // ----------------------------------
+        if (NpcApproachController::HasTarget())
+        {
+            const WorldObject* target = NpcApproachController::Selected();
+            if (!target)
+            {
+                SDL_Log("NPC approach cancelled: target no longer exists");
+                CancelAutomaticAction();
+            }
+            else if (NpcDialogueController::TryOpenForNpc(
+                         *target, m_player.GetCollisionBounds()))
+            {
+                SDL_Log("NPC approach completed: talking to %s (id=%llu)",
+                    target->type.c_str(),
+                    static_cast<unsigned long long>(target->id));
+                CancelAutomaticAction();
+                m_interactions.ClearSelection();
+                m_interactions.Update(false, m_player.GetCollisionBounds());
+                return SceneRequest::None;
+            }
+            else if (!m_navigation.HasPath())
+            {
+                SDL_Log("NPC approach cancelled: route ended outside talking range");
+                CancelAutomaticAction();
+            }
+        }
+
+        // ----------------------------------
         // Level exit detection
         // ----------------------------------
 
@@ -412,7 +444,8 @@ namespace DreamBox
             input.IsKeyPressed(SDL_SCANCODE_E);
 
         if (interactPressed &&
-            m_pendingAction != PendingAction::None)
+            (m_pendingAction != PendingAction::None ||
+             NpcApproachController::HasTarget()))
         {
             // Manual E takes priority over queued actions.
             if (m_pendingAction ==
@@ -515,6 +548,18 @@ namespace DreamBox
         // Draw world props using game-space tile dimensions (40px), not the
         // level editor's preview size. Inventory and other overlays remain last.
         WorldObjectGameplayBridge::Render(renderer);
+
+        // Highlight a clicked friendly NPC while the player approaches.
+        if (const WorldObject* selected = NpcApproachController::Selected())
+        {
+            const float size = static_cast<float>(Tilemap::TileSize);
+            const SDL_FRect selectedBounds{
+                selected->x * size - 3.0f, selected->y * size - 3.0f,
+                size + 6.0f, size + 6.0f
+            };
+            SDL_SetRenderDrawColor(renderer, 91, 235, 191, 255);
+            SDL_RenderRect(renderer, &selectedBounds);
+        }
 
 
         // ----------------------------------
@@ -884,6 +929,46 @@ namespace DreamBox
 
         const SDL_FRect playerHitbox =
             m_player.GetCollisionBounds();
+
+        // NPC clicks take priority over ground pickup / exit / chest clicks.
+        // Reuse the existing solid-aware pathfinder; never attempt to walk
+        // into the NPC's occupied tile.
+        if (const WorldObject* npc = NpcApproachController::Clicked(point))
+        {
+            m_interactions.ClearSelection();
+            if (NpcDialogueController::TryOpenForNpc(*npc, playerHitbox))
+            {
+                SDL_Log("NPC click-to-talk: already within range");
+                return;
+            }
+
+            const SDL_FRect npcBounds = WorldObjectPhysics::Bounds(*npc);
+            const bool navigable = m_navigation.TryNavigateWithinRange(
+                npcBounds,
+                playerHitbox,
+                NpcDialogueController::TalkingDistance - 4.0f,
+                Tilemap::Columns,
+                Tilemap::Rows,
+                static_cast<float>(Tilemap::TileSize),
+                [this](const SDL_FRect& candidate)
+                {
+                    return m_tilemap.CollidesWithWall(candidate) ||
+                           m_interactions.CollidesWithSolid(candidate) ||
+                           WorldObjectPhysics::CollidesWithSolid(candidate);
+                });
+            if (navigable)
+            {
+                NpcApproachController::Select(npc->id);
+                SDL_Log("NPC approach started: %s (id=%llu)",
+                    npc->type.c_str(),
+                    static_cast<unsigned long long>(npc->id));
+            }
+            else
+            {
+                SDL_Log("NPC approach failed: no reachable talking position");
+            }
+            return;
+        }
 
         // ----------------------------------
         // Check whether the player clicked a pickup

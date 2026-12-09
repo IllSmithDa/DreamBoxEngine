@@ -138,6 +138,7 @@ add_executable(
     include/DreamBox/WorldObjectGameplayBridge.h
     include/DreamBox/WorldObjectPhysics.h
     include/DreamBox/NpcDialogueController.h
+    include/DreamBox/NpcApproachController.h
     include/DreamBox/EditorCombinedHistory.h
     include/DreamBox/Text.h
     include/DreamBox/Button.h
