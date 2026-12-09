@@ -209,24 +209,28 @@ namespace DreamBox
                 renderer, selectionDefs[i].bounds, regularFont,
                 12.0f, selectionDefs[i].name);
 
+        // Keep the scene exit in the top-right toolbar, where players
+        // naturally expect a navigation/back action.
         m_backButton = std::make_unique<Button>(
             renderer,
-            SDL_FRect{1000.0f, 566.0f, 204.0f, 55.0f},
-            regularFont, 19.0f, "EXIT EDITOR");
+            SDL_FRect{1038.0f, 72.0f, 182.0f, 42.0f},
+            regularFont, 16.0f, "EXIT EDITOR");
 
-        // The editor stays in memory during play-testing. This is separate
-        // from SAVE and never writes a draft to disk.
+        // Play Test belongs with the object library's editing tools.
+        // It keeps the editor in memory and never saves the draft to disk.
         m_playtestButton = std::make_unique<Button>(
             renderer,
-            SDL_FRect{1038.0f, 72.0f, 182.0f, 42.0f},
-            regularFont, 17.0f, "PLAY TEST");
+            SDL_FRect{1000.0f, 566.0f, 204.0f, 55.0f},
+            regularFont, 19.0f, "PLAY TEST");
 
-        // Clean editor toolbar: file browsing now lives in Map Manager.
+        // "Load Maps" describes what this toolbar button does.  It still
+        // opens Map Manager, which also offers import/rename/delete tools.
+        // Adjust spacing to fit the longer label without moving PAINT.
         struct FileButtonDef { const char* title; SDL_FRect bounds; };
         const std::array<FileButtonDef, FileActionCount> fileButtons{{
-            {"MAPS",    {60.0f, 647.0f, 94.0f, 36.0f}},
-            {"SAVE",    {162.0f, 647.0f, 74.0f, 36.0f}},
-            {"SAVE AS", {244.0f, 647.0f, 100.0f, 36.0f}}
+            {"LOAD MAPS", {60.0f, 647.0f, 110.0f, 36.0f}},
+            {"SAVE",      {178.0f, 647.0f, 66.0f, 36.0f}},
+            {"SAVE AS",   {252.0f, 647.0f, 92.0f, 36.0f}}
         }};
         for (int i = 0; i < FileActionCount; ++i)
         {
