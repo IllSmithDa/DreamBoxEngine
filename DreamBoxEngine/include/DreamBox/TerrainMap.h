@@ -128,6 +128,53 @@ namespace DreamBox
             return true;
         }
 
+        // Read the independent floor layer while preserving any legacy sprite
+        // markers. The old Read() overload remains for existing callers/tests.
+        static bool ReadOverlay(const std::filesystem::path& mapPath,
+                                const Grid& markers, Grid& ground,
+                                std::string& error)
+        {
+            Grid restored = EditorMapIO::Blank();
+            if (!Read(mapPath, restored, error)) return false;
+            for (int y = 0; y < Rows; ++y)
+                for (int x = 0; x < Columns; ++x)
+                    if (markers[y][x] == '#' && IsDecorative(restored[y][x]))
+                    {
+                        error = "terrain cannot overlap a wall";
+                        return false;
+                    }
+            ground = std::move(restored);
+            return true;
+        }
+
+        // Paint only the ground, leaving a chest, door, exit, spawn or gold
+        // marker untouched. Painting over a wall turns it into walkable floor.
+        static bool PaintGround(Grid& markers, Grid& ground,
+                                int x, int y, char floor)
+        {
+            if (x < 0 || y < 0 || x >= Columns || y >= Rows ||
+                (floor != '.' && !IsDecorative(floor))) return false;
+            bool changed = false;
+            if (markers[y][x] == '#')
+            {
+                markers[y][x] = '.';
+                changed = true;
+            }
+            if (ground[y][x] != floor)
+            {
+                ground[y][x] = floor;
+                changed = true;
+            }
+            return changed;
+        }
+
+        static char VisibleGround(const Grid& markers, const Grid& ground,
+                                  int row, int col)
+        {
+            return markers[row][col] != '#' && IsDecorative(ground[row][col])
+                 ? ground[row][col] : markers[row][col];
+        }
+
         // Write using a temporary file. Keep the original until the new file
         // has been flushed and the backup moved into place.
         static bool Write(const std::filesystem::path& mapPath, const Grid& grid,

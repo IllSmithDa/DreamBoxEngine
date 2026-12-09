@@ -17,8 +17,9 @@ namespace DreamBox
     {
     public:
         using Map = EditorMapIO::Grid;
-        explicit EditorCombinedHistory(WorldObjectLayer& objects)
-            : m_objects(objects) {}
+        explicit EditorCombinedHistory(WorldObjectLayer& objects,
+                                       Map* ground = nullptr)
+            : m_objects(objects), m_ground(ground) {}
 
         void Reset(const Map& map)
         {
@@ -70,15 +71,22 @@ namespace DreamBox
         {
             Map tiles;
             WorldObjectLayer::Snapshot objects;
+            std::optional<Map> ground;
             bool operator==(const Snapshot&) const = default;
         };
-        Snapshot Capture(const Map& map) const { return {map, m_objects.Objects()}; }
+        Snapshot Capture(const Map& map) const
+        {
+            return {map, m_objects.Objects(),
+                    m_ground ? std::optional<Map>(*m_ground) : std::nullopt};
+        }
         void Apply(Map& map, const Snapshot& snapshot)
         {
             map = snapshot.tiles;
             m_objects.Restore(snapshot.objects);
+            if (m_ground && snapshot.ground) *m_ground = *snapshot.ground;
         }
         WorldObjectLayer& m_objects;
+        Map* m_ground = nullptr;
         Snapshot m_saved{};
         std::optional<Snapshot> m_pending;
         std::vector<Snapshot> m_undo;

@@ -372,19 +372,16 @@ namespace DreamBox
     void EditorScene::PaintCell(const SDL_Point& cell, char marker)
     {
         if (cell.x < 0 || cell.x >= Columns ||
-            cell.y < 0 || cell.y >= Rows)
-        {
-            return;
-        }
+            cell.y < 0 || cell.y >= Rows) return;
 
-        // New world props have IDs, not character-map markers.
+        // World props are independent of both the marker and ground grids.
         if (marker == '\0')
         {
             const auto* entry = m_objectPalette ? m_objectPalette->Current() : nullptr;
             if (!entry || !WorldObjectLayer::Supports(entry->id)) return;
             if (!TerrainMap::IsWalkableFloor(m_map[cell.y][cell.x]))
             {
-                SetStatus("Place world props on FLOOR, GRASS, DIRT or ROCKY GROUND.");
+                SetStatus("Place world props on an empty walkable floor.");
                 return;
             }
             if (const auto* old = m_worldObjects.At(cell.x, cell.y);
@@ -397,58 +394,55 @@ namespace DreamBox
             return;
         }
 
-        const bool eraseObject = marker == 'X';
-        if (marker == 'X') marker = '.';
-
         char& current = m_map[cell.y][cell.x];
-        const bool containsObject = m_worldObjects.At(cell.x, cell.y) != nullptr;
-        const bool mustEraseObject = containsObject &&
-            (eraseObject || !TerrainMap::IsWalkableFloor(marker));
+        char& ground = m_ground[cell.y][cell.x];
+        const bool erase = marker == 'X';
+        const bool groundBrush = marker == '.' || TerrainMap::IsDecorative(marker);
 
-        // A held mouse button may call PaintCell every frame. Without this
-        // early-out, holding a spawn would repeatedly erase and re-add it.
-        if (current == marker && !mustEraseObject)
+        // Floors are their own layer. They never erase C/D/G/P/E sprites.
+        if (groundBrush && !erase)
+        {
+            if (current != '#' && ground == marker)
+            {
+                m_selectedCell = cell;
+                return;
+            }
+            m_history.BeginStroke(m_map);
+            TerrainMap::PaintGround(m_map, m_ground, cell.x, cell.y, marker);
+            m_pendingDiscard = DiscardAction::None;
+            m_selectedCell = cell;
+            UpdateDirtyState();
+            return;
+        }
+
+        if (erase) marker = '.';
+        const bool containsObject = m_worldObjects.At(cell.x, cell.y) != nullptr;
+        const bool removeObject = containsObject && (erase || marker == '#' ||
+            (marker != '.' && !TerrainMap::IsWalkableFloor(marker)));
+        const bool clearGround = erase || marker == '#';
+        if (current == marker && (!clearGround || ground == '.') && !removeObject)
         {
             m_selectedCell = cell;
             return;
         }
 
-        // Record the map just before the first actual change in a drag.
-        // Repainting the same cell does not create history entries.
         m_history.BeginStroke(m_map);
-        if (mustEraseObject) m_worldObjects.Erase(cell.x, cell.y);
+        if (removeObject) m_worldObjects.Erase(cell.x, cell.y);
+        if (clearGround) ground = '.';
 
-        // Only one player spawn may exist in a text-map level.
+        // Keep the unique spawn marker without clearing terrain at its old spot.
         if (marker == 'P')
         {
-            for (MapRow& row : m_map)
-            {
-                for (char& existing : row)
-                {
-                    if (existing == 'P')
-                    {
-                        existing = '.';
-                    }
-                }
-            }
+            for (int y = 0; y < Rows; ++y)
+                for (int x = 0; x < Columns; ++x)
+                    if (m_map[y][x] == 'P') m_map[y][x] = '.';
         }
 
-        if (current != marker)
-        {
-            current = marker;
-            const bool wasDirty = m_dirty;
-            UpdateDirtyState();
-            if (!wasDirty && m_dirty)
-            {
-                SetStatus("Unsaved changes. Ctrl+Z to undo, SAVE to keep.");
-            }
-            m_pendingDiscard = DiscardAction::None;
-            SDL_Log(
-                "EditorScene: placed '%c' at (column=%d, row=%d)",
-                marker, cell.x, cell.y);
-        }
-        if (mustEraseObject) UpdateDirtyState();
+        current = marker;
         m_selectedCell = cell;
+        m_pendingDiscard = DiscardAction::None;
+        UpdateDirtyState();
+        SDL_Log("EditorScene: painted '%c' at (%d,%d)", marker, cell.x, cell.y);
     }
 
     void EditorScene::UpdateDirtyState()
@@ -499,6 +493,7 @@ namespace DreamBox
         m_moveSourceRegion.reset();
         m_moveTargetRegion.reset();
         m_moveClipboard = EditorSelection::Clipboard{};
+        m_moveGroundClipboard = EditorSelection::Clipboard{};
         m_moveObjectClipboard.clear();
     }
 
@@ -512,6 +507,7 @@ namespace DreamBox
         m_moveTargetRegion = m_selectionRegion;
         m_moveStartCell = cell;
         m_moveClipboard = EditorSelection::Copy(m_map, *m_selectionRegion);
+        m_moveGroundClipboard = EditorSelection::Copy(m_ground, *m_selectionRegion);
         m_moveObjectClipboard = m_worldObjects.CopyRect(
             m_selectionRegion->x, m_selectionRegion->y,
             m_selectionRegion->width, m_selectionRegion->height);
@@ -547,6 +543,7 @@ namespace DreamBox
         const auto source = *m_moveSourceRegion;
         const auto target = *m_moveTargetRegion;
         const auto clipboard = m_moveClipboard;
+        const auto groundClipboard = m_moveGroundClipboard;
         const bool valid = m_moveValid;
         CancelMoveSelection();
 
@@ -564,11 +561,16 @@ namespace DreamBox
         // Work in a temporary map first: overlaps are safe and all cells
         // move in one transaction instead of being erased one at a time.
         Map moved = m_map;
+        Map movedGround = m_ground;
         EditorSelection::Clear(moved, source);
+        EditorSelection::Clear(movedGround, source);
         EditorSelection::Paste(moved, clipboard, target.x, target.y);
+        EditorSelection::Paste(movedGround, groundClipboard,
+                               target.x, target.y);
         EndPaintStroke();
         m_history.BeginStroke(m_map);
         m_map = std::move(moved);
+        m_ground = std::move(movedGround);
         m_worldObjects.MoveRect(source.x, source.y, source.width,
             source.height, target.x, target.y);
         EndPaintStroke();
@@ -591,6 +593,7 @@ namespace DreamBox
         }
 
         m_clipboard = EditorSelection::Copy(m_map, *m_selectionRegion);
+        m_groundClipboard = EditorSelection::Copy(m_ground, *m_selectionRegion);
         m_objectClipboard = m_worldObjects.CopyRect(
             m_selectionRegion->x, m_selectionRegion->y,
             m_selectionRegion->width, m_selectionRegion->height);
@@ -604,11 +607,12 @@ namespace DreamBox
         {
             m_history.BeginStroke(m_map);
             const bool changedTiles = EditorSelection::Clear(m_map, *m_selectionRegion);
+            const bool changedGround = EditorSelection::Clear(m_ground, *m_selectionRegion);
             const bool changedObjects = m_worldObjects.ClearRect(
                 m_selectionRegion->x, m_selectionRegion->y,
                 m_selectionRegion->width, m_selectionRegion->height);
             EndPaintStroke();
-            if (changedTiles || changedObjects)
+            if (changedTiles || changedGround || changedObjects)
             {
                 UpdateDirtyState();
                 m_pendingDiscard = DiscardAction::None;
@@ -629,11 +633,12 @@ namespace DreamBox
         EndPaintStroke();
         m_history.BeginStroke(m_map);
         const bool changedTiles = EditorSelection::Clear(m_map, *m_selectionRegion);
+        const bool changedGround = EditorSelection::Clear(m_ground, *m_selectionRegion);
         const bool changedObjects = m_worldObjects.ClearRect(
             m_selectionRegion->x, m_selectionRegion->y,
             m_selectionRegion->width, m_selectionRegion->height);
         EndPaintStroke();
-        const bool changed = changedTiles || changedObjects;
+        const bool changed = changedTiles || changedGround || changedObjects;
         if (changed)
         {
             UpdateDirtyState();
@@ -661,6 +666,7 @@ namespace DreamBox
         EndPaintStroke();
         const EditorSelection::Region selected = *m_selectionRegion;
         const auto original = EditorSelection::Copy(m_map, selected);
+        const auto originalGround = EditorSelection::Copy(m_ground, selected);
         if (original.Empty())
         {
             SetStatus("Nothing to rotate in the selected region.");
@@ -674,6 +680,7 @@ namespace DreamBox
         rotated.height = original.width;
         rotated.rows.assign(rotated.height,
             std::string(static_cast<std::size_t>(rotated.width), '.'));
+        auto rotatedGround = rotated;
 
         for (int y = 0; y < original.height; ++y)
         {
@@ -682,6 +689,7 @@ namespace DreamBox
                 const int newX = clockwise ? original.height - 1 - y : y;
                 const int newY = clockwise ? x : original.width - 1 - x;
                 rotated.rows[newY][newX] = original.rows[y][x];
+                rotatedGround.rows[newY][newX] = originalGround.rows[y][x];
             }
         }
 
@@ -696,7 +704,9 @@ namespace DreamBox
 
         m_history.BeginStroke(m_map);
         EditorSelection::Clear(m_map, selected);
+        EditorSelection::Clear(m_ground, selected);
         EditorSelection::Paste(m_map, rotated, selected.x, selected.y);
+        EditorSelection::Paste(m_ground, rotatedGround, selected.x, selected.y);
         m_worldObjects.RotateRect(selected.x, selected.y,
             selected.width, selected.height, clockwise);
         EndPaintStroke(); // Tiles and props share ONE undoable operation.
@@ -740,11 +750,13 @@ namespace DreamBox
         m_history.BeginStroke(m_map);
         const bool changedTiles = EditorSelection::Paste(
             m_map, m_clipboard, cell.x, cell.y);
+        const bool changedGround = EditorSelection::Paste(
+            m_ground, m_groundClipboard, cell.x, cell.y);
         const bool changedObjects = m_worldObjects.PasteRect(
             m_objectClipboard, cell.x, cell.y,
             m_clipboard.width, m_clipboard.height);
         EndPaintStroke();
-        if (changedTiles || changedObjects)
+        if (changedTiles || changedGround || changedObjects)
         {
             UpdateDirtyState();
             m_pendingDiscard = DiscardAction::None;
@@ -829,7 +841,7 @@ namespace DreamBox
         // Keep unsaved props together with the in-memory tilemap.
         // Both the Play Test button and F5 pass through this method.
         WorldObjectGameplayBridge::QueueEditorPlaytest(
-            m_worldObjects.Objects(), m_map);
+            m_worldObjects.Objects(), m_ground);
         SDL_Log("EditorScene: launching Play Test with %zu world prop(s)",
                 m_worldObjects.Objects().size());
         return true;
@@ -1373,6 +1385,7 @@ namespace DreamBox
     {
         CancelMoveSelection();
         m_map = EditorMapIO::Blank();
+        m_ground = EditorMapIO::Blank();
         m_worldObjects.Clear();
         m_history.Reset(m_map);
         m_selectedCell.reset();
@@ -1413,7 +1426,7 @@ namespace DreamBox
         }
 
         std::string error;
-        if (!EditorMapIO::Write(destination, TerrainMap::LegacyTiles(m_map),
+        if (!EditorMapIO::Write(destination, m_map,
                                 !createNew, error))
         {
             SetStatus("SAVE FAILED: " + error);
@@ -1430,7 +1443,7 @@ namespace DreamBox
             return false;
         }
 
-        if (!TerrainMap::Write(destination, m_map, error))
+        if (!TerrainMap::Write(destination, m_ground, error))
         {
             m_editingPath = destination;
             m_editingBundled = false;
@@ -1580,7 +1593,8 @@ namespace DreamBox
             SetStatus("LOAD FAILED: " + error);
             return false;
         }
-        if (!TerrainMap::Read(entry.path, loaded, error))
+        Map loadedGround = EditorMapIO::Blank();
+        if (!TerrainMap::ReadOverlay(entry.path, loaded, loadedGround, error))
         {
             SetStatus("TERRAIN LOAD FAILED: " + error);
             return false;
@@ -1593,6 +1607,7 @@ namespace DreamBox
         }
         CancelMoveSelection();
         m_map = loaded;
+        m_ground = loadedGround;
         m_worldObjects.Restore(loadedObjects.Objects());
         m_history.Reset(m_map);
         m_editingPath = entry.path;
@@ -1997,11 +2012,14 @@ namespace DreamBox
                     for (int col = 0; col < visibleCols; ++col)
                     {
                         const char marker = m_clipboard.rows[row][col];
+                        const char ground = m_groundClipboard.rows[row][col];
                         const SDL_FRect cell{
                             col * CellSize, row * CellSize,
                             CellSize, CellSize
                         };
-                        RenderTerrain(renderer, cell, marker, row, col);
+                        RenderTerrain(renderer, cell,
+                            marker != '#' && TerrainMap::IsDecorative(ground)
+                                ? ground : marker, row, col);
                         RenderMarker(renderer, marker, cell);
                     }
                 }
@@ -2064,10 +2082,13 @@ namespace DreamBox
                     for (int x = 0; x < m_moveClipboard.width; ++x)
                     {
                         const char marker = m_moveClipboard.rows[y][x];
+                        const char ground = m_moveGroundClipboard.rows[y][x];
                         const SDL_FRect cell{
                             x * CellSize, y * CellSize, CellSize, CellSize
                         };
-                        RenderTerrain(renderer, cell, marker, y, x);
+                        RenderTerrain(renderer, cell,
+                            marker != '#' && TerrainMap::IsDecorative(ground)
+                                ? ground : marker, y, x);
                         RenderMarker(renderer, marker, cell);
                     }
                 }
@@ -2139,7 +2160,8 @@ namespace DreamBox
                 };
 
                 const char marker = m_map[row][col];
-                RenderTerrain(renderer, cell, marker, row, col);
+                RenderTerrain(renderer, cell,
+                    TerrainMap::VisibleGround(m_map, m_ground, row, col), row, col);
                 RenderMarker(renderer, marker, cell);
             }
         }

@@ -40,7 +40,7 @@ namespace DreamBox
         void Render(SDL_Renderer* renderer) const override;
 
         // A snapshot: GameScene receives its own copy of the edited map.
-        EditorMapIO::Grid GetMapSnapshot() const { return TerrainMap::LegacyTiles(m_map); }
+        EditorMapIO::Grid GetMapSnapshot() const { return m_map; }
 
     private:
         static constexpr int Columns = 32;
@@ -166,9 +166,12 @@ namespace DreamBox
             const SDL_FRect& cell
         ) const;
 
+        // The legacy grid owns walls, spawn, chests, doors, gold and exits.
+        // Floor texture is independent, allowing a sprite marker on grass.
         Map m_map{};
+        TerrainMap::Grid m_ground = EditorMapIO::Blank();
         WorldObjectLayer m_worldObjects;
-        EditorCombinedHistory m_history{m_worldObjects};
+        EditorCombinedHistory m_history{m_worldObjects, &m_ground};
 
         enum class CanvasMode { Paint, Select, Paste };
         CanvasMode m_canvasMode = CanvasMode::Paint;
@@ -184,9 +187,11 @@ namespace DreamBox
         std::optional<EditorSelection::Region> m_moveSourceRegion;
         std::optional<EditorSelection::Region> m_moveTargetRegion;
         EditorSelection::Clipboard m_moveClipboard;
+        EditorSelection::Clipboard m_moveGroundClipboard;
         WorldObjectLayer::Clipboard m_moveObjectClipboard;
 
         EditorSelection::Clipboard m_clipboard;
+        EditorSelection::Clipboard m_groundClipboard;
         WorldObjectLayer::Clipboard m_objectClipboard;
         std::unique_ptr<Button> m_paintButton;
         std::unique_ptr<Button> m_selectButton;

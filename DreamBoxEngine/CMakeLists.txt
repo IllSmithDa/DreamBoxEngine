@@ -643,3 +643,18 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/TerrainMapTests.cpp")
     target_link_libraries(TerrainMapTests PRIVATE SDL3::SDL3)
     add_test(NAME TerrainMapTests COMMAND TerrainMapTests)
 endif()
+
+# ==================================
+# Phase 14B: Terrain beneath legacy sprite markers
+# ==================================
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/TerrainLayeringTests.cpp")
+    add_executable(TerrainLayeringTests
+        ../tests/TerrainLayeringTests.cpp
+        src/EditorMapIO.cpp
+        src/WorldObjectLayer.cpp
+    )
+    target_include_directories(TerrainLayeringTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(TerrainLayeringTests PRIVATE SDL3::SDL3)
+    add_test(NAME TerrainLayeringTests COMMAND TerrainLayeringTests)
+endif()
