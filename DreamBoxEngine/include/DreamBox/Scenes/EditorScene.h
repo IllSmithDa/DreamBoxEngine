@@ -106,6 +106,9 @@ namespace DreamBox
         void SetStatus(const std::string& message);
         bool AllowDiscard(DiscardAction action);
         bool SaveMap(bool saveAs);
+        bool SaveMapAt(const std::filesystem::path& destination, bool createNew);
+        void OpenSaveAsDialog();
+        void SaveAsChosen(const std::filesystem::path& chosen);
         bool CanLaunchPlaytest();
         void ClearDraft();
         void Browse(int direction);
@@ -137,7 +140,7 @@ namespace DreamBox
         std::optional<EditorMapIO::FileEntry> ManagerSelectedEntry() const;
         void ManagerSyncBrowseSelection();
 
-        enum class FileDialogMode { None, Import, Rename };
+        enum class FileDialogMode { None, Import, Rename, SaveAs };
         struct FileDialogState
         {
             std::mutex mutex;

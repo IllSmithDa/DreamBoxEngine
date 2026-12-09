@@ -895,7 +895,7 @@ namespace DreamBox
         if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_S))
         {
             EndPaintStroke();
-            SaveMap(false);
+            SaveMap((mods & SDL_KMOD_SHIFT) != 0);
             return SceneRequest::None;
         }
         if (controlHeld && input.IsKeyPressed(SDL_SCANCODE_Z))
@@ -1386,17 +1386,26 @@ namespace DreamBox
 
     bool EditorScene::SaveMap(bool saveAs)
     {
-        const bool createNew = saveAs || m_editingPath.empty() ||
-            m_editingBundled;
-        const std::filesystem::path destination = createNew
-            ? EditorMapIO::NextAvailableName(m_bundledDir, m_userDir)
-            : m_editingPath;
+        // Save As (and the first Save of an untitled/bundled map) should let
+        // the player enter a filename instead of silently generating one.
+        if (saveAs || m_editingPath.empty() || m_editingBundled)
+        {
+            OpenSaveAsDialog();
+            return false; // The asynchronous dialog will finish the save.
+        }
 
+        return SaveMapAt(m_editingPath, false);
+    }
+
+    bool EditorScene::SaveMapAt(const std::filesystem::path& destination,
+                                bool createNew)
+    {
         if (destination.empty())
         {
-            SetStatus("Could not select an available level filename.");
+            SetStatus("SAVE FAILED: no filename was selected.");
             return false;
         }
+
         std::string error;
         if (!EditorMapIO::Write(destination, m_map, !createNew, error))
         {
@@ -1405,14 +1414,15 @@ namespace DreamBox
         }
         if (!m_worldObjects.Write(destination, error))
         {
-            // The legacy .txt was written, so retain its new path to allow
-            // retrying Save instead of creating additional orphan maps.
+            // Preserve the map path when the .txt file succeeds but its
+            // object companion fails. The next ordinary Save can retry.
             m_editingPath = destination;
             m_editingBundled = false;
             RefreshFiles(destination);
             SetStatus("OBJECT SAVE FAILED (tiles saved): " + error);
             return false;
         }
+
         m_editingPath = destination;
         m_editingBundled = false;
         m_history.MarkSaved(m_map);
@@ -1422,6 +1432,114 @@ namespace DreamBox
         SetStatus("Saved user_maps/" + destination.filename().string() +
                   (createNew ? " (new file)." : " (previous copy in .bak)."));
         return true;
+    }
+
+    void EditorScene::OpenSaveAsDialog()
+    {
+        if (m_dialogMode != FileDialogMode::None) return;
+
+        std::error_code ec;
+        std::filesystem::create_directories(m_userDir, ec);
+        if (ec)
+        {
+            SetStatus("SAVE AS FAILED: cannot open user_maps directory: " +
+                      ec.message());
+            return;
+        }
+
+        // Windows' native Save dialog gets an editable, suggested filename.
+        // All DreamBox user maps live in user_maps; their .objects companions
+        // are written automatically using the same base name.
+        const std::filesystem::path suggested = m_editingPath.empty()
+            ? std::filesystem::path("untitled_map.txt")
+            : m_editingPath.filename();
+        const auto initialU8 = (m_userDir / suggested).u8string();
+        const std::string initial(
+            reinterpret_cast<const char*>(initialU8.data()),
+            initialU8.size());
+
+        m_fileDialog = std::make_shared<FileDialogState>();
+        m_dialogMode = FileDialogMode::SaveAs;
+        m_dialogTarget.clear();
+        SDL_ShowSaveFileDialog(
+            OnFileDialogResult,
+            new std::shared_ptr<FileDialogState>(m_fileDialog),
+            SDL_GetRenderWindow(m_renderer),
+            MapFilters, 1, initial.c_str());
+        SetStatus("SAVE AS: enter a filename in the user_maps folder.");
+    }
+
+    void EditorScene::SaveAsChosen(const std::filesystem::path& chosen)
+    {
+        std::filesystem::path destination = chosen;
+        if (destination.empty() || !destination.has_filename())
+        {
+            SetStatus("SAVE AS: enter a map filename.");
+            return;
+        }
+
+        // Some native dialogs apply the extension automatically; others do
+        // not. Accept either form, but never create non-.txt map files.
+        if (destination.extension().empty())
+            destination += ".txt";
+        else if (Lowercase(destination.extension().string()) != ".txt")
+        {
+            SetStatus("SAVE AS: filename must end in .txt.");
+            return;
+        }
+        if (destination.stem().empty())
+        {
+            SetStatus("SAVE AS: enter a name before .txt.");
+            return;
+        }
+
+        std::error_code ec;
+        // Keep saved maps visible in Map Manager. Native dialogs can browse
+        // elsewhere, so reject those paths instead of silently ignoring the
+        // folder that was selected.
+        if (!std::filesystem::equivalent(destination.parent_path(), m_userDir, ec)
+            || ec)
+        {
+            SetStatus("SAVE AS: choose a filename inside user_maps.");
+            return;
+        }
+
+        // Never silently overwrite a different map or orphaned .objects file.
+        // Saving to the same existing map is an ordinary Save, with backup.
+        bool sameAsCurrent = !m_editingBundled &&
+                             !m_editingPath.empty() &&
+                             destination == m_editingPath;
+        if (!sameAsCurrent && !m_editingBundled &&
+            !m_editingPath.empty())
+        {
+            std::error_code eqError;
+            sameAsCurrent = std::filesystem::equivalent(
+                destination, m_editingPath, eqError) && !eqError;
+        }
+        if (!sameAsCurrent)
+        {
+            std::error_code existsError;
+            const bool mapExists = std::filesystem::exists(destination, existsError);
+            if (existsError)
+            {
+                SetStatus("SAVE AS FAILED: " + existsError.message());
+                return;
+            }
+            const bool objectsExist = std::filesystem::exists(
+                WorldObjectLayer::SidecarPath(destination), existsError);
+            if (existsError)
+            {
+                SetStatus("SAVE AS FAILED: " + existsError.message());
+                return;
+            }
+            if (mapExists || objectsExist)
+            {
+                SetStatus("SAVE AS: this name already exists. Choose another name.");
+                return;
+            }
+        }
+
+        SaveMapAt(destination, !sameAsCurrent);
     }
 
     bool EditorScene::LoadSelectedMap()
@@ -1607,6 +1725,10 @@ namespace DreamBox
         else if (mode == FileDialogMode::Rename)
         {
             RenameSelected(chosenPath);
+        }
+        else if (mode == FileDialogMode::SaveAs)
+        {
+            SaveAsChosen(chosenPath);
         }
     }
 
