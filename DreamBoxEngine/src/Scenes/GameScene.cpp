@@ -548,6 +548,9 @@ namespace DreamBox
         
         // tile map rendering
         m_tilemap.Render(renderer);
+        // Decorative walkable ground is an overlay on the legacy floor tiles.
+        // It must render BEFORE props, NPCs, and dialogue.
+        WorldObjectGameplayBridge::RenderTerrain(renderer);
 
         // Draw world props using game-space tile dimensions (40px), not the
         // level editor's preview size. Inventory and other overlays remain last.

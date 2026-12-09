@@ -1,8 +1,8 @@
 #pragma once
 
 #include "DreamBox/WorldObjectLayer.h"
-#include "DreamBox/WorldObjectCollision.h"
 #include "DreamBox/Tilemap.h"
+#include "DreamBox/TerrainMap.h"
 
 #include <SDL3/SDL_log.h>
 #include <filesystem>
@@ -24,6 +24,16 @@ namespace DreamBox
             SDL_Log("WorldProps: editor queued %zu object(s) for Play Test",
                     objects.size());
             state.pending = std::move(objects);
+            state.pendingTerrain.reset();
+        }
+
+        // Phase 14: queue the terrain snapshot with the objects before
+        // GameScene is constructed; the legacy tilemap receives sanitized tiles.
+        static void QueueEditorPlaytest(WorldObjectLayer::Snapshot objects,
+                                        TerrainMap::Grid terrain)
+        {
+            QueueEditorPlaytest(std::move(objects));
+            Get().pendingTerrain = std::move(terrain);
         }
 
         // Crucial: only a GameScene launched with an in-memory playtest map
@@ -32,6 +42,7 @@ namespace DreamBox
         {
             auto& state = Get();
             state.active.Clear();
+            state.activeTerrain = EditorMapIO::Blank();
             state.skipFirstMapLoad = false;
 
             if (isPlaytest)
@@ -39,6 +50,8 @@ namespace DreamBox
                 if (state.pending.has_value())
                 {
                     state.active.Restore(*state.pending);
+                    if (state.pendingTerrain)
+                        state.activeTerrain = *state.pendingTerrain;
                     state.skipFirstMapLoad = true;
                     SDL_Log("WorldProps: Play Test received %zu object(s)",
                             state.active.Objects().size());
@@ -55,6 +68,7 @@ namespace DreamBox
                         "level object sidecar will be loaded");
             }
             state.pending.reset();
+            state.pendingTerrain.reset();
         }
 
         // Backward compatible with earlier callers of the Phase 12B bridge.
@@ -74,6 +88,11 @@ namespace DreamBox
                 return true;
             }
             const bool ok = state.active.Read(mapPath, error);
+            if (!ok) return false;
+            // A level without a companion must NOT inherit the prior level.
+            state.activeTerrain = EditorMapIO::Blank();
+            if (!TerrainMap::Read(mapPath, state.activeTerrain, error))
+                return false;
             if (ok)
             {
                 SDL_Log("WorldProps: loaded %zu saved object(s)",
@@ -82,32 +101,16 @@ namespace DreamBox
             return ok;
         }
 
+        static void RenderTerrain(SDL_Renderer* renderer)
+        {
+            TerrainMap::Render(renderer, Get().activeTerrain, 0.0f, 0.0f,
+                               static_cast<float>(Tilemap::TileSize));
+        }
+
         static void Render(SDL_Renderer* renderer)
         {
             Get().active.Render(renderer, 0.0f, 0.0f,
                                 static_cast<float>(Tilemap::TileSize));
-        }
-
-        // Runtime collision is always queried against the currently active
-        // playtest snapshot or the loaded .objects sidecar.  No editor-space
-        // coordinates or additional copies are involved.
-        static bool CollidesWithSolid(const SDL_FRect& candidate)
-        {
-            return WorldObjectCollision::CollidesWithSolid(
-                Get().active.Objects(), candidate,
-                static_cast<float>(Tilemap::TileSize));
-        }
-
-        static std::size_t SolidCount()
-        {
-            return WorldObjectCollision::SolidCount(Get().active.Objects());
-        }
-
-        static void RenderCollisionBounds(SDL_Renderer* renderer)
-        {
-            WorldObjectCollision::DrawDebug(
-                renderer, Get().active.Objects(),
-                static_cast<float>(Tilemap::TileSize));
         }
 
         static std::size_t ObjectCount()
@@ -125,6 +128,8 @@ namespace DreamBox
         {
             WorldObjectLayer active;
             std::optional<WorldObjectLayer::Snapshot> pending;
+            TerrainMap::Grid activeTerrain = EditorMapIO::Blank();
+            std::optional<TerrainMap::Grid> pendingTerrain;
             bool skipFirstMapLoad = false;
         };
 

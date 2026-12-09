@@ -3,6 +3,7 @@
 #include "DreamBox/Input.h"
 #include "DreamBox/Text.h"
 #include "DreamBox/WorldObjectLayer.h"
+#include "DreamBox/TerrainMap.h"
 
 #include <SDL3/SDL_keyboard.h>
 #include <SDL3/SDL_scancode.h>
@@ -59,7 +60,8 @@ namespace DreamBox
         {
             switch (marker)
             {
-            case '.': case '#': case 'P': case 'C':
+            case '.': case '#': case 'g': case 'd': case 'r':
+            case 'P': case 'C':
             case 'D': case 'G': case 'E': case 'X':
                 return true;
             default:
@@ -84,6 +86,9 @@ namespace DreamBox
         SetEntries({
             {"floor", "Floor", "TERRAIN", '.', {61, 83, 100, 255}, "ground tile", 1},
             {"wall", "Wall", "TERRAIN", '#', {145, 162, 179, 255}, "solid masonry", 2},
+            {"grass", "Grass", "TERRAIN", 'g', {86, 151, 72, 255}, "grass green meadow walkable outdoor", 0},
+            {"dirt", "Dirt", "TERRAIN", 'd', {164, 125, 77, 255}, "dirt brown earth soil path walkable", 0},
+            {"rock_floor", "Rocky Ground", "TERRAIN", 'r', {142, 151, 155, 255}, "stone rocky cave floor walkable", 0},
             {"spawn", "Player Spawn", "MARKERS", 'P', {235, 174, 132, 255}, "player start", 3},
             {"chest", "Treasure Chest", "OBJECTS", 'C', {165, 101, 44, 255}, "loot container", 4},
             {"door", "Wooden Door", "OBJECTS", 'D', {121, 142, 168, 255}, "entrance interaction", 5},

@@ -9,6 +9,7 @@
 #include "DreamBox/EditorSelection.h"
 #include "DreamBox/Texture.h"
 #include "DreamBox/EditorObjectPalette.h"
+#include "DreamBox/TerrainMap.h"
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
@@ -39,7 +40,7 @@ namespace DreamBox
         void Render(SDL_Renderer* renderer) const override;
 
         // A snapshot: GameScene receives its own copy of the edited map.
-        EditorMapIO::Grid GetMapSnapshot() const { return m_map; }
+        EditorMapIO::Grid GetMapSnapshot() const { return TerrainMap::LegacyTiles(m_map); }
 
     private:
         static constexpr int Columns = 32;
@@ -155,7 +156,7 @@ namespace DreamBox
         void RenderTerrain(
             SDL_Renderer* renderer,
             const SDL_FRect& destination,
-            bool wall,
+            char terrain,
             int row,
             int column
         ) const;

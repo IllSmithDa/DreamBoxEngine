@@ -134,6 +134,7 @@ add_executable(
     include/DreamBox/Scene.h
     include/DreamBox/EditorMapIO.h
     include/DreamBox/EditorObjectPalette.h
+    include/DreamBox/TerrainMap.h
     include/DreamBox/WorldObjectLayer.h
     include/DreamBox/WorldObjectGameplayBridge.h
     include/DreamBox/WorldObjectPhysics.h
@@ -627,4 +628,18 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase13ConversationTests.cpp")
     target_include_directories(Phase13ConversationTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase13ConversationTests COMMAND Phase13ConversationTests)
+endif()
+
+# ==================================
+# Phase 14: Terrain companion save/load tests
+# ==================================
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/TerrainMapTests.cpp")
+    add_executable(TerrainMapTests
+        ../tests/TerrainMapTests.cpp
+        src/EditorMapIO.cpp
+    )
+    target_include_directories(TerrainMapTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(TerrainMapTests PRIVATE SDL3::SDL3)
+    add_test(NAME TerrainMapTests COMMAND TerrainMapTests)
 endif()

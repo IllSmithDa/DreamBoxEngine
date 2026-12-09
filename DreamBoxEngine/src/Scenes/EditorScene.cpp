@@ -382,9 +382,9 @@ namespace DreamBox
         {
             const auto* entry = m_objectPalette ? m_objectPalette->Current() : nullptr;
             if (!entry || !WorldObjectLayer::Supports(entry->id)) return;
-            if (m_map[cell.y][cell.x] != '.')
+            if (!TerrainMap::IsWalkableFloor(m_map[cell.y][cell.x]))
             {
-                SetStatus("Place world props on empty FLOOR tiles.");
+                SetStatus("Place world props on FLOOR, GRASS, DIRT or ROCKY GROUND.");
                 return;
             }
             if (const auto* old = m_worldObjects.At(cell.x, cell.y);
@@ -403,7 +403,7 @@ namespace DreamBox
         char& current = m_map[cell.y][cell.x];
         const bool containsObject = m_worldObjects.At(cell.x, cell.y) != nullptr;
         const bool mustEraseObject = containsObject &&
-            (eraseObject || marker != '.');
+            (eraseObject || !TerrainMap::IsWalkableFloor(marker));
 
         // A held mouse button may call PaintCell every frame. Without this
         // early-out, holding a spawn would repeatedly erase and re-add it.
@@ -812,7 +812,8 @@ namespace DreamBox
                 if (marker == 'P') ++spawnCount;
                 else if (marker != '.' && marker != '#' &&
                          marker != 'C' && marker != 'D' &&
-                         marker != 'G' && marker != 'E')
+                         marker != 'G' && marker != 'E' &&
+                         !TerrainMap::IsDecorative(marker))
                 {
                     SetStatus("PLAY TEST: unexpected map marker");
                     return false;
@@ -827,7 +828,8 @@ namespace DreamBox
         m_pendingDiscard = DiscardAction::None;
         // Keep unsaved props together with the in-memory tilemap.
         // Both the Play Test button and F5 pass through this method.
-        WorldObjectGameplayBridge::QueueEditorPlaytest(m_worldObjects.Objects());
+        WorldObjectGameplayBridge::QueueEditorPlaytest(
+            m_worldObjects.Objects(), m_map);
         SDL_Log("EditorScene: launching Play Test with %zu world prop(s)",
                 m_worldObjects.Objects().size());
         return true;
@@ -1411,7 +1413,8 @@ namespace DreamBox
         }
 
         std::string error;
-        if (!EditorMapIO::Write(destination, m_map, !createNew, error))
+        if (!EditorMapIO::Write(destination, TerrainMap::LegacyTiles(m_map),
+                                !createNew, error))
         {
             SetStatus("SAVE FAILED: " + error);
             return false;
@@ -1424,6 +1427,15 @@ namespace DreamBox
             m_editingBundled = false;
             RefreshFiles(destination);
             SetStatus("OBJECT SAVE FAILED (tiles saved): " + error);
+            return false;
+        }
+
+        if (!TerrainMap::Write(destination, m_map, error))
+        {
+            m_editingPath = destination;
+            m_editingBundled = false;
+            RefreshFiles(destination);
+            SetStatus("TERRAIN SAVE FAILED (map saved): " + error);
             return false;
         }
 
@@ -1536,7 +1548,14 @@ namespace DreamBox
                 SetStatus("SAVE AS FAILED: " + existsError.message());
                 return;
             }
-            if (mapExists || objectsExist)
+            const bool terrainExists = std::filesystem::exists(
+                TerrainMap::SidecarPath(destination), existsError);
+            if (existsError)
+            {
+                SetStatus("SAVE AS FAILED: " + existsError.message());
+                return;
+            }
+            if (mapExists || objectsExist || terrainExists)
             {
                 SetStatus("SAVE AS: this name already exists. Choose another name.");
                 return;
@@ -1559,6 +1578,11 @@ namespace DreamBox
         if (!EditorMapIO::Read(entry.path, loaded, error))
         {
             SetStatus("LOAD FAILED: " + error);
+            return false;
+        }
+        if (!TerrainMap::Read(entry.path, loaded, error))
+        {
+            SetStatus("TERRAIN LOAD FAILED: " + error);
             return false;
         }
         WorldObjectLayer loadedObjects;
@@ -1760,6 +1784,9 @@ namespace DreamBox
         std::string objectError;
         const bool objectMoved = WorldObjectLayer::MoveSidecar(
             m_dialogTarget, renamed, objectError);
+        std::string terrainError;
+        const bool terrainMoved = TerrainMap::MoveSidecar(
+            m_dialogTarget, renamed, terrainError);
         if (m_editingPath == m_dialogTarget)
             m_editingPath = renamed;
         m_dialogTarget.clear();
@@ -1772,9 +1799,9 @@ namespace DreamBox
             m_managerSelectedPath = renamed;
             RefreshManagerList();
         }
-        SetStatus(objectMoved
-            ? "Renamed user map to " + renamed.filename().string() + "."
-            : "Renamed map, BUT OBJECT METADATA DID NOT MOVE: " + objectError);
+        SetStatus(!objectMoved ? "Map renamed; object metadata move failed: " + objectError
+            : !terrainMoved ? "Map renamed; terrain move failed: " + terrainError
+            : "Renamed user map to " + renamed.filename().string() + ".");
     }
 
     void EditorScene::DeleteSelected()
@@ -1808,22 +1835,31 @@ namespace DreamBox
         std::string objectError;
         const bool objectMoved = WorldObjectLayer::MoveSidecar(
             entry.path, moved, objectError);
+        std::string terrainError;
+        const bool terrainMoved = TerrainMap::MoveSidecar(
+            entry.path, moved, terrainError);
         const bool deletingCurrent = entry.path == m_editingPath;
         if (deletingCurrent) ClearDraft();
         RefreshFiles();
-        SetStatus(objectMoved
-            ? "Moved " + entry.name + " into user_maps/.trash."
-            : "Map trashed; OBJECT METADATA DID NOT MOVE: " + objectError);
+        SetStatus(!objectMoved ? "Map trashed; object metadata move failed: " + objectError
+            : !terrainMoved ? "Map trashed; terrain move failed: " + terrainError
+            : "Moved " + entry.name + " into user_maps/.trash.");
     }
 
     void EditorScene::RenderTerrain(
         SDL_Renderer* renderer,
         const SDL_FRect& destination,
-        bool wall,
+        char terrain,
         int row,
         int column
     ) const
     {
+        if (TerrainMap::IsDecorative(terrain))
+        {
+            TerrainMap::RenderTile(renderer, terrain, destination, row, column);
+            return;
+        }
+        const bool wall = terrain == '#';
         if (m_terrainTexture && m_terrainTexture->IsLoaded())
         {
             // Match Tilemap::Render: frame 0 = floor, frame 1 = wall.
@@ -1965,7 +2001,7 @@ namespace DreamBox
                             col * CellSize, row * CellSize,
                             CellSize, CellSize
                         };
-                        RenderTerrain(renderer, cell, marker == '#', row, col);
+                        RenderTerrain(renderer, cell, marker, row, col);
                         RenderMarker(renderer, marker, cell);
                     }
                 }
@@ -2031,7 +2067,7 @@ namespace DreamBox
                         const SDL_FRect cell{
                             x * CellSize, y * CellSize, CellSize, CellSize
                         };
-                        RenderTerrain(renderer, cell, marker == '#', y, x);
+                        RenderTerrain(renderer, cell, marker, y, x);
                         RenderMarker(renderer, marker, cell);
                     }
                 }
@@ -2103,7 +2139,7 @@ namespace DreamBox
                 };
 
                 const char marker = m_map[row][col];
-                RenderTerrain(renderer, cell, marker == '#', row, col);
+                RenderTerrain(renderer, cell, marker, row, col);
                 RenderMarker(renderer, marker, cell);
             }
         }
@@ -2194,7 +2230,7 @@ namespace DreamBox
                     }
                     else
                     {
-                        RenderTerrain(target, swatch, marker == '#', 0, 0);
+                        RenderTerrain(target, swatch, marker, 0, 0);
                         RenderMarker(target, marker, swatch);
                     }
                 });
@@ -2302,7 +2338,7 @@ namespace DreamBox
                     }
                     else
                     {
-                        RenderTerrain(target, swatch, marker == '#', 0, 0);
+                        RenderTerrain(target, swatch, marker, 0, 0);
                         RenderMarker(target, marker, swatch);
                     }
                 });
@@ -2556,14 +2592,17 @@ namespace DreamBox
         std::string objectError;
         const bool objectMoved = WorldObjectLayer::MoveSidecar(
             selected->path, restored, objectError);
+        std::string terrainError;
+        const bool terrainMoved = TerrainMap::MoveSidecar(
+            selected->path, restored, terrainError);
         RefreshFiles(restored);
         m_managerSearch.clear();
         ManagerChangeView(ManagerView::User);
         ManagerChoose(restored);
         RefreshManagerList();
-        SetStatus(objectMoved
-            ? "Restored " + restored.filename().string() + " into user_maps."
-            : "Map restored; OBJECT METADATA DID NOT MOVE: " + objectError);
+        SetStatus(!objectMoved ? "Map restored; object metadata move failed: " + objectError
+            : !terrainMoved ? "Map restored; terrain move failed: " + terrainError
+            : "Restored " + restored.filename().string() + " into user_maps.");
     }
 
     void EditorScene::ManagerConfirmAction()
