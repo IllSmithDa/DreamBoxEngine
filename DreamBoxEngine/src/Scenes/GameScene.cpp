@@ -3,6 +3,7 @@
 #include "DreamBox/WorldObjectGameplayBridge.h"
 #include "DreamBox/WorldObjectPhysics.h"
 #include "DreamBox/NpcDialogueController.h"
+#include "DreamBox/ShopInteractionUI.h"
 #include "DreamBox/NpcApproachController.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
@@ -90,6 +91,7 @@ namespace DreamBox
         );
 
         NpcDialogueController::BeginSession(renderer, inventoryFontPath);
+        ShopInteractionUI::BeginSession(renderer, inventoryFontPath);
 
 
         std::string texturePath =
@@ -136,6 +138,9 @@ namespace DreamBox
         float deltaTime
     )
     {
+        // Read the authoritative game currency before processing any modal.
+        ShopInteractionUI::SetGoldCount(m_inventory.Count(ItemId::GoldCoin));
+
         // F5 always returns to the preserved editor, even with an overlay up.
         if (m_isPlaytest && input.IsKeyPressed(SDL_SCANCODE_F5))
         {
@@ -183,8 +188,7 @@ namespace DreamBox
         // 2. An open inventory owns all input.
         if (m_overlayMode == OverlayMode::Inventory)
         {
-            if (input.IsKeyPressed(SDL_SCANCODE_I) ||
-                input.IsKeyPressed(SDL_SCANCODE_ESCAPE))
+            if (ShopInteractionUI::InventoryCloseRequested(input))
             {
                 m_overlayMode = OverlayMode::None;
             }
@@ -201,11 +205,22 @@ namespace DreamBox
         // existing inventory. No new currency ledger is introduced.
         NpcDialogueController::SetGoldCount(m_inventory.Count(ItemId::GoldCoin));
 
+        // Shop dialog owns all input while open; purchases cannot move the
+        // player or accidentally click another NPC behind the overlay.
+        if (ShopInteractionUI::IsOpen())
+        {
+            ShopInteractionUI::HandleInput(input, m_inventory);
+            m_interactions.Update(false, m_player.GetCollisionBounds());
+            return SceneRequest::None;
+        }
+
         // NPC conversation has priority over ordinary E interactions and
         // Escape/pause; while open, freeze movement/navigation safely.
         if (NpcDialogueController::HandleInput(
                 input, m_player.GetCollisionBounds()))
         {
+            if (NpcDialogueController::ConsumeShopRequest())
+                ShopInteractionUI::Open();
             CancelAutomaticAction();
             m_interactions.ClearSelection();
             m_interactions.Update(false, m_player.GetCollisionBounds());
@@ -712,10 +727,7 @@ namespace DreamBox
         switch (m_overlayMode)
         {
         case OverlayMode::Inventory:
-            if (m_inventoryPanel)
-            {
-                m_inventoryPanel->Render(renderer);
-            }
+            ShopInteractionUI::RenderInventory(renderer);
             break;
 
         case OverlayMode::Pause:
@@ -732,8 +744,11 @@ namespace DreamBox
 
         // Dialogue is always the final gameplay overlay.
         if (m_overlayMode == OverlayMode::None)
+        {
             NpcDialogueController::Render(renderer,
                 m_player.GetCollisionBounds());
+            ShopInteractionUI::RenderShop(renderer);
+        }
 
     }
     

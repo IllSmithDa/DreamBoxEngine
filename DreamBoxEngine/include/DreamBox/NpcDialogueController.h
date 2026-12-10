@@ -48,6 +48,7 @@ namespace DreamBox
             s.selected = 0;
             s.hovered = -1;
             s.selectedByNpc.clear();
+            s.shopRequested = false;
             s.closeHovered = false;
             if (renderer && !fontPath.empty())
             {
@@ -71,6 +72,14 @@ namespace DreamBox
         }
 
         static bool IsOpen() { return Get().model.IsOpen(); }
+        // Browse Supplies transfers control to the separate shop overlay.
+        static bool ConsumeShopRequest()
+        {
+            State& s = Get();
+            const bool requested = s.shopRequested;
+            s.shopRequested = false;
+            return requested;
+        }
         static constexpr float TalkingDistance = 58.0f;
 
         static bool IsWithinTalkingDistance(const WorldObject& npc,
@@ -278,6 +287,7 @@ namespace DreamBox
             std::unordered_map<std::uint64_t, std::array<int, PageCount>>
                 selectedByNpc;
             bool closeHovered = false;
+            bool shopRequested = false;
             SDL_Renderer* renderer = nullptr;
             std::string fontPath;
             std::unique_ptr<Text> title;
@@ -362,6 +372,14 @@ namespace DreamBox
                 return;
             s.selected = index;
             RememberSelection(s); // Save the page we're leaving.
+            const auto view = s.model.CurrentView();
+            if (view.choices[static_cast<std::size_t>(index)].action ==
+                NpcConversationModel::Action::Browse)
+            {
+                s.shopRequested = true;
+                s.model.Close();
+                return;
+            }
             if (s.model.Choose(static_cast<std::size_t>(index)) &&
                 s.model.IsOpen())
                 RefreshView(s);  // Restore the destination page's selection.

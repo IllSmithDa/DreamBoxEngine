@@ -141,6 +141,8 @@ add_executable(
     include/DreamBox/NpcDialogueController.h
     include/DreamBox/NpcApproachController.h
     include/DreamBox/NpcConversationModel.h
+    include/DreamBox/ShopInventoryModel.h
+    include/DreamBox/ShopInteractionUI.h
     include/DreamBox/EditorCombinedHistory.h
     include/DreamBox/Text.h
     include/DreamBox/Button.h
@@ -657,4 +659,15 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/TerrainLayeringTests.cpp")
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(TerrainLayeringTests PRIVATE SDL3::SDL3)
     add_test(NAME TerrainLayeringTests COMMAND TerrainLayeringTests)
+endif()
+
+# ==================================
+# Phase 15A: inventory supply transaction model
+# ==================================
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ShopInventoryModelTests.cpp")
+    add_executable(ShopInventoryModelTests
+        ../tests/ShopInventoryModelTests.cpp)
+    target_include_directories(ShopInventoryModelTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME ShopInventoryModelTests COMMAND ShopInventoryModelTests)
 endif()
