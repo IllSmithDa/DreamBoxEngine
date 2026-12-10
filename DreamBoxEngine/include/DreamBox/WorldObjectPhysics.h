@@ -17,7 +17,8 @@ namespace DreamBox
         {
             return type == "tree" || type == "boulder" ||
                    type == "barrel" || type == "crate" ||
-                   type == "villager" || type == "shopkeeper";
+                   type == "villager" || type == "shopkeeper" ||
+                   type == "standing_torch";
         }
 
         static SDL_FRect Bounds(const WorldObject& object)

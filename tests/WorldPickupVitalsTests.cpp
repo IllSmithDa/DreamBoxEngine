@@ -10,6 +10,7 @@ int main()
     assert(WorldItemPickupData::Find("health_potion_pickup")->item == CatalogItemId::HealthPotion);
     assert(WorldItemPickupData::Find("mana_potion_pickup")->item == CatalogItemId::ManaPotion);
     assert(WorldItemPickupData::Find("torch_pickup")->item == CatalogItemId::Torch);
+    assert(WorldItemPickupData::Find("standing_torch") == nullptr);
     ItemBag bag(2);
     auto& health = PlayerVitals::Session();
     health.Reset();

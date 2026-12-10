@@ -101,9 +101,10 @@ namespace DreamBox
             {"crate", "Wooden Crate", "OBJECTS", '\0', {179, 116, 55, 255}, "box cargo", 0},
             {"bush", "Bush", "OBJECTS", '\0', {55, 146, 80, 255}, "hedge shrub nature", 0},
             {"campfire", "Campfire", "OBJECTS", '\0', {255, 180, 44, 255}, "fire campsite flame", 0},
-            {"health_potion_pickup", "Health Potion Pickup", "OBJECTS", '\0', {216, 67, 81, 255}, "red health healing bottle collectible potion", 0},
-            {"mana_potion_pickup", "Mana Potion Pickup", "OBJECTS", '\0', {65, 101, 224, 255}, "blue mana magic bottle collectible potion", 0},
-            {"torch_pickup", "Torch Pickup", "OBJECTS", '\0', {255, 180, 44, 255}, "torch light collectible supply", 0},
+            {"health_potion_pickup", "Health Potion", "OBJECTS", '\0', {216, 67, 81, 255}, "red health healing bottle collectible potion", 0},
+            {"mana_potion_pickup", "Mana Potion", "OBJECTS", '\0', {65, 101, 224, 255}, "blue mana magic bottle collectible potion", 0},
+            {"torch_pickup", "Torch (Pickup)", "OBJECTS", '\0', {255, 180, 44, 255}, "torch light collectible supply", 0},
+            {"standing_torch", "Decorative Torch", "OBJECTS", '\0', {255, 180, 44, 255}, "decorative fixed standing torch flame light not collectible", 0},
             {"villager", "Villager", "NPCS", '\0', {60, 150, 170, 255}, "friendly citizen dialogue town", 0},
             {"shopkeeper", "Shopkeeper", "NPCS", '\0', {121, 81, 158, 255}, "friendly merchant trader shop dialogue", 0}
         });

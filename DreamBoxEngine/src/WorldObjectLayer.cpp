@@ -1,6 +1,7 @@
 #include "DreamBox/WorldObjectLayer.h"
 
 #include <SDL3/SDL_blendmode.h>
+#include <SDL3/SDL_timer.h>
 #include <algorithm>
 #include <array>
 #include <charconv>
@@ -16,10 +17,11 @@ namespace DreamBox
 {
     namespace
     {
-        constexpr std::array<std::string_view, 11> Types{{
+        constexpr std::array<std::string_view, 12> Types{{
             "tree", "boulder", "barrel", "crate", "bush", "campfire",
             "villager", "shopkeeper",
-            "health_potion_pickup", "mana_potion_pickup", "torch_pickup"
+            "health_potion_pickup", "mana_potion_pickup", "torch_pickup",
+            "standing_torch"
         }};
         constexpr std::string_view Magic = "DREAMBOX_OBJECTS_V1";
         bool Inside(int x, int y, int left, int top, int width, int height)
@@ -32,7 +34,7 @@ namespace DreamBox
             std::array<std::string_view, 12> rows;
         };
         // Tiny original pixel-art placeholders. Spaces are transparent.
-        const Sprite& Art(std::string_view type)
+        const Sprite& Art(std::string_view type, bool flicker)
         {
             static const Sprite tree{{
                 "    GGGG    ","  GGGGGGGG  "," GGGgGGGgGG "," GGGGGGGGGG ",
@@ -85,17 +87,39 @@ namespace DreamBox
             }};
             static const Sprite manaPotion{{
                 "            ", "    YYYY    ", "    YYYy    ", "    LLLL    ",
-                "   LLLLLL   ", "  LBBBBBBL  ", "  LBbBBbBL  ", "  LBBBBBBL  ",
-                "  LBBBBBBL  ", "   LLLLLL   ", "            ", "            "
+                "   LLLLLL   ", "  LUUUUUUL  ", "  LUuUUuUL  ", "  LUUUUUUL  ",
+                "  LUUUUUUL  ", "   LLLLLL   ", "            ", "            "
             }};
             static const Sprite torchPickup{{
                 "            ", "     O      ", "    OOO     ", "    OOoO    ",
                 "     OOO    ", "     YY     ", "     WW     ", "     WW     ",
                 "     Ww     ", "     WW     ", "     WW     ", "            "
             }};
+            // Alternate flame frames for torches. Visual-only: no object
+            // coordinates, inventory state, or save data change over time.
+            static const Sprite torchPickupFlicker{{
+                "            ", "      O     ", "     OO     ", "    OOoo    ",
+                "    OOO     ", "     YY     ", "     WW     ", "     WW     ",
+                "     Ww     ", "     WW     ", "     WW     ", "            "
+            }};
+            // The decorative torch is anchored in a stone stand. Unlike the
+            // pickup, it cannot be added to the inventory by walking over it.
+            static const Sprite standingTorch{{
+                "     O      ", "    OOO     ", "    OOoO    ", "     OOO    ",
+                "     YY     ", "     WW     ", "     WW     ", "     WW     ",
+                "     WW     ", "    bBBb    ", "    BBBB    ", "   bBBBBb   "
+            }};
+            static const Sprite standingTorchFlicker{{
+                "      O     ", "     OO     ", "    OOoo    ", "    OOO     ",
+                "     YY     ", "     WW     ", "     WW     ", "     WW     ",
+                "     WW     ", "    bBBb    ", "    BBBB    ", "   bBBBBb   "
+            }};
             if (type == "health_potion_pickup") return healthPotion;
             if (type == "mana_potion_pickup") return manaPotion;
-            if (type == "torch_pickup") return torchPickup;
+            if (type == "torch_pickup")
+                return flicker ? torchPickupFlicker : torchPickup;
+            if (type == "standing_torch")
+                return flicker ? standingTorchFlicker : standingTorch;
             if (type == "tree") return tree;
             if (type == "boulder") return boulder;
             if (type == "barrel") return barrel;
@@ -130,6 +154,8 @@ namespace DreamBox
             case 'C': return {74, 54, 41, 255}; // boots
             case 'R': return {216, 67, 81, 255}; // health potion liquid
             case 'r': return {255, 151, 155, 255};
+            case 'U': return {44, 105, 239, 255}; // mana potion liquid: blue
+            case 'u': return {120, 185, 255, 255}; // mana liquid highlights
             case 'y': return {135, 95, 51, 255};
             default: return {0, 0, 0, 0};
             }
@@ -413,7 +439,11 @@ namespace DreamBox
         SDL_BlendMode previous = SDL_BLENDMODE_NONE;
         SDL_GetRenderDrawBlendMode(renderer, &previous);
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-        const auto& art = Art(type);
+        // About three flame frames per second. Both the editor preview and
+        // in-game object render use this same clock; all other sprites stay static.
+        const bool flicker = (type == "torch_pickup" || type == "standing_torch") &&
+            ((SDL_GetTicks() / 320u) % 2u != 0u);
+        const auto& art = Art(type, flicker);
         for (int y = 0; y < 12; ++y)
             for (int x = 0; x < 12; ++x)
             {
