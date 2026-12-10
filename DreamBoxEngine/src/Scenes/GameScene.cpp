@@ -5,6 +5,8 @@
 #include "DreamBox/NpcDialogueController.h"
 #include "DreamBox/ShopInteractionUI.h"
 #include "DreamBox/NpcApproachController.h"
+#include "DreamBox/WorldItemPickupSystem.h"
+#include "DreamBox/PlayerVitals.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -92,6 +94,7 @@ namespace DreamBox
 
         NpcDialogueController::BeginSession(renderer, inventoryFontPath);
         ShopInteractionUI::BeginSession(renderer, inventoryFontPath);
+        PlayerVitals::Session().Reset();
 
 
         std::string texturePath =
@@ -188,6 +191,7 @@ namespace DreamBox
         // 2. An open inventory owns all input.
         if (m_overlayMode == OverlayMode::Inventory)
         {
+            ShopInteractionUI::HandleInventoryItemUse(input);
             if (ShopInteractionUI::InventoryCloseRequested(input))
             {
                 m_overlayMode = OverlayMode::None;
@@ -250,6 +254,15 @@ namespace DreamBox
             }
 
             return SceneRequest::None;
+        }
+
+        // Temporary QA-only damage shortcut until enemies exist. This is
+        // active exclusively in Play Test, not in the normal game mode.
+        if (m_isPlaytest && input.IsKeyPressed(SDL_SCANCODE_F6))
+        {
+            if (PlayerVitals::Session().Damage(25))
+                SDL_Log("Play Test: F6 test damage, HP=%d/%d",
+                    PlayerVitals::Session().Health(), PlayerVitals::MaxHealth);
         }
 
         // Advance visual effects only during normal gameplay.
@@ -514,6 +527,11 @@ namespace DreamBox
             }
         }
 
+
+        // Pick up editor-placed potion and torch world objects only when
+        // overlapping the player; collected objects vanish in this session.
+        WorldItemPickupSystem::CollectNearby(
+            m_player.GetCollisionBounds(), ShopInteractionUI::Backpack());
 
         // ----------------------------------
         // Collect rewards from opened chests
@@ -989,6 +1007,16 @@ namespace DreamBox
             {
                 SDL_Log("NPC approach failed: no reachable talking position");
             }
+            return;
+        }
+
+        // Click-to-collect for placed potion/torch world pickups.
+        if (const auto worldPickup =
+                WorldItemPickupSystem::ClickDestination(point))
+        {
+            m_interactions.ClearSelection();
+            if (!TrySetMovePath(*worldPickup))
+                SDL_Log("World pickup is unreachable");
             return;
         }
 

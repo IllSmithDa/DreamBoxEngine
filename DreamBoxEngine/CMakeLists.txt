@@ -142,6 +142,9 @@ add_executable(
     include/DreamBox/NpcApproachController.h
     include/DreamBox/NpcConversationModel.h
     include/DreamBox/ShopInventoryModel.h
+    include/DreamBox/WorldItemPickupData.h
+    include/DreamBox/WorldItemPickupSystem.h
+    include/DreamBox/PlayerVitals.h
     include/DreamBox/ItemCatalog.h
     include/DreamBox/ItemBag.h
     include/DreamBox/Spellbook.h
@@ -687,3 +690,21 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ItemArchitectureTests.cpp")
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME ItemArchitectureTests COMMAND ItemArchitectureTests)
 endif()
+
+# Phase 15C: pure C++ pickup mapping, backpack, and health tests.
+add_executable(WorldPickupVitalsTests
+    ../tests/WorldPickupVitalsTests.cpp
+)
+target_include_directories(WorldPickupVitalsTests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+add_test(NAME WorldPickupVitalsTests COMMAND WorldPickupVitalsTests)
+
+# Phase 15C: world-object pickup .objects persistence smoke test.
+add_executable(WorldObjectPickupSaveTests
+    ../tests/WorldObjectPickupSaveTests.cpp
+    src/WorldObjectLayer.cpp
+)
+target_include_directories(WorldObjectPickupSaveTests PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/include")
+target_link_libraries(WorldObjectPickupSaveTests PRIVATE SDL3::SDL3)
+add_test(NAME WorldObjectPickupSaveTests COMMAND WorldObjectPickupSaveTests)

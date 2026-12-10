@@ -5,6 +5,8 @@
 #include "DreamBox/TerrainMap.h"
 
 #include <SDL3/SDL_log.h>
+#include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -111,6 +113,20 @@ namespace DreamBox
         {
             Get().active.Render(renderer, 0.0f, 0.0f,
                                 static_cast<float>(Tilemap::TileSize));
+        }
+
+        // Consuming a pickup must remove only the running game's instance.
+        // Never modify the editor snapshot or the on-disk .objects file.
+        static bool RemoveActiveObject(std::uint64_t objectId)
+        {
+            auto& layer = Get().active;
+            auto objects = layer.Objects();
+            const auto original = objects.size();
+            std::erase_if(objects, [objectId](const WorldObject& object)
+                { return object.id == objectId; });
+            if (original == objects.size()) return false;
+            layer.Restore(objects);
+            return true;
         }
 
         static std::size_t ObjectCount()

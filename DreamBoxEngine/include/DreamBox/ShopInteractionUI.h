@@ -7,6 +7,7 @@
 #include "DreamBox/Spellbook.h"
 #include "DreamBox/EquipmentLoadout.h"
 #include "DreamBox/ItemCatalog.h"
+#include "DreamBox/PlayerVitals.h"
 
 #include <SDL3/SDL_blendmode.h>
 #include <SDL3/SDL_rect.h>
@@ -42,6 +43,7 @@ namespace DreamBox
             s.gold = 0;
             s.inventoryTab = 0;
             s.inventoryPage = 0;
+            s.inventoryFeedback = "CLICK A HEALTH POTION TO USE IT (+35 HP)";
             s.book.Clear();
             s.loadout.Clear();
             for (auto& label : s.labels) label = {};
@@ -58,6 +60,40 @@ namespace DreamBox
             s.feedback = "SELECT AN ITEM TO BUY";
         }
         static void Close() { Get().open = false; }
+
+        // Items are owned by the same ItemBag as shop purchases and world
+        // pickups. An inventory click uses the displayed current-page item,
+        // not a hardcoded card position; currencies and other items do nothing.
+        static void HandleInventoryItemUse(const Input& input)
+        {
+            State& s = Get();
+            const bool hotkey = input.IsKeyPressed(SDL_SCANCODE_H);
+            if (hotkey)
+            {
+                TryUseHealthPotion();
+                return;
+            }
+            if (!input.WasPointPressed()) return;
+            const SDL_FPoint click = input.GetPointPosition();
+            const auto items = InventoryEntries(s);
+            constexpr std::size_t pageSize = 6;
+            const std::size_t page = static_cast<std::size_t>(
+                std::clamp(s.inventoryPage, 0, InventoryPages(s) - 1));
+            for (std::size_t local = 0; local < pageSize; ++local)
+            {
+                const std::size_t index = page * pageSize + local;
+                if (index >= items.size()) break;
+                const SDL_FRect cell{
+                    local % 2 == 0 ? 341.0f : 656.0f,
+                    283.0f + static_cast<float>(local / 2) * 99.0f,
+                    282.0f, 89.0f};
+                if (!SDL_PointInRectFloat(&click, &cell)) continue;
+                if (!items[index].currency && !items[index].spell &&
+                    items[index].item == CatalogItemId::HealthPotion)
+                    TryUseHealthPotion();
+                return;
+            }
+        }
 
         // Returns true to dismiss the visual inventory. The caller keeps the
         // inventory overlay modal and consumes all other clicks/key presses.
@@ -213,7 +249,9 @@ namespace DreamBox
             BeginModal(renderer, InventoryPanel);
             DrawClose(renderer, InventoryClose);
             DrawLabel(13, "INVENTORY", 22.0f, 640, 145);
-            DrawLabel(14, "ITEMS OWNED - THIS GAME SESSION", 12.0f, 640, 183);
+            DrawLabel(14, "HP " + std::to_string(PlayerVitals::Session().Health()) +
+                      "/" + std::to_string(PlayerVitals::MaxHealth) +
+                      "  |  " + s.inventoryFeedback, 11.5f, 640, 183);
             DrawLine(renderer, 335, 218, 945, 218);
 
             constexpr std::array<const char*, InventoryTabCount> names{{
@@ -279,7 +317,7 @@ namespace DreamBox
                       std::to_string(s.model.Bag().SlotsUsed()) +
                       "/" + std::to_string(s.model.Bag().Capacity()) + " SLOTS",
                       12.0f, 640, 594);
-            DrawLabel(37, "TAB/LEFT/RIGHT: categories | PGUP/PGDN: pages | I/ESC/X: close",
+            DrawLabel(37, "CLICK POTION / H: USE  |  TAB: CATEGORY  |  I/ESC/X: CLOSE",
                       11.0f, 640, 628);
             EndModal(renderer);
         }
@@ -334,6 +372,7 @@ namespace DreamBox
             int gold = 0;
             int inventoryTab = 0;
             int inventoryPage = 0;
+            std::string inventoryFeedback = "CLICK A HEALTH POTION TO USE IT (+35 HP)";
             Spellbook book;
             EquipmentLoadout loadout;
             std::array<Label, 48> labels{};
@@ -552,6 +591,19 @@ namespace DreamBox
                 return wallet.TryRemove(ItemId::GoldCoin, price);
             else
                 return false;
+        }
+
+        static void TryUseHealthPotion()
+        {
+            State& s = Get();
+            if (PlayerVitals::Session().Health() >= PlayerVitals::MaxHealth)
+                s.inventoryFeedback = "HEALTH IS ALREADY FULL";
+            else if (s.model.Bag().Count(CatalogItemId::HealthPotion) == 0)
+                s.inventoryFeedback = "NO HEALTH POTIONS OWNED";
+            else if (PlayerVitals::Session().UseHealthPotion(s.model.Bag()))
+                s.inventoryFeedback = "RESTORED UP TO 35 HP";
+            else
+                s.inventoryFeedback = "POTION COULD NOT BE USED";
         }
 
         static void BuySelected(Inventory& wallet)

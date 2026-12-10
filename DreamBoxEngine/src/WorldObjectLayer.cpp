@@ -16,9 +16,10 @@ namespace DreamBox
 {
     namespace
     {
-        constexpr std::array<std::string_view, 8> Types{{
+        constexpr std::array<std::string_view, 11> Types{{
             "tree", "boulder", "barrel", "crate", "bush", "campfire",
-            "villager", "shopkeeper"
+            "villager", "shopkeeper",
+            "health_potion_pickup", "mana_potion_pickup", "torch_pickup"
         }};
         constexpr std::string_view Magic = "DREAMBOX_OBJECTS_V1";
         bool Inside(int x, int y, int left, int top, int width, int height)
@@ -75,6 +76,26 @@ namespace DreamBox
                 "    KKKK    ", "   MMMMMM   ", "  MMmmmmMM  ", "  MMSSSSMM  ",
                 "  MMSSSSMM  ", "   MMMMMM   ", "   CC  CC   ", "   CC  CC   "
             }};
+            // Original 12x12 world pickups. Their asset IDs persist in
+            // .objects files even after these placeholders are replaced.
+            static const Sprite healthPotion{{
+                "            ", "    YYYY    ", "    YYYy    ", "    LLLL    ",
+                "   LLLLLL   ", "  LRRRRRRL  ", "  LRrRRrRL  ", "  LRRRRRRL  ",
+                "  LRRRRRRL  ", "   LLLLLL   ", "            ", "            "
+            }};
+            static const Sprite manaPotion{{
+                "            ", "    YYYY    ", "    YYYy    ", "    LLLL    ",
+                "   LLLLLL   ", "  LBBBBBBL  ", "  LBbBBbBL  ", "  LBBBBBBL  ",
+                "  LBBBBBBL  ", "   LLLLLL   ", "            ", "            "
+            }};
+            static const Sprite torchPickup{{
+                "            ", "     O      ", "    OOO     ", "    OOoO    ",
+                "     OOO    ", "     YY     ", "     WW     ", "     WW     ",
+                "     Ww     ", "     WW     ", "     WW     ", "            "
+            }};
+            if (type == "health_potion_pickup") return healthPotion;
+            if (type == "mana_potion_pickup") return manaPotion;
+            if (type == "torch_pickup") return torchPickup;
             if (type == "tree") return tree;
             if (type == "boulder") return boulder;
             if (type == "barrel") return barrel;
@@ -107,6 +128,9 @@ namespace DreamBox
             case 'm': return {85, 53, 126, 255};
             case 'S': return {222, 197, 142, 255}; // merchant apron
             case 'C': return {74, 54, 41, 255}; // boots
+            case 'R': return {216, 67, 81, 255}; // health potion liquid
+            case 'r': return {255, 151, 155, 255};
+            case 'y': return {135, 95, 51, 255};
             default: return {0, 0, 0, 0};
             }
         }
