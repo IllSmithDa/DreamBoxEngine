@@ -1,5 +1,7 @@
 #pragma once
 
+#include "DreamBox/ItemBag.h"
+
 #include <array>
 #include <algorithm>
 #include <cstddef>
@@ -7,15 +9,11 @@
 
 namespace DreamBox
 {
-    // Phase 15A: small, session-scoped supply catalog. Existing Inventory
-    // remains the authority for GoldCoin currency. Purchased supplies are
-    // tracked here until ItemId/Inventory are extended with their item types.
+    // Backward compatible with Phase 15A's shop UI, but the purchased items
+    // now go to ONE reusable ItemBag rather than three hard-coded counters.
     enum class ShopItem : std::size_t
     {
-        HealthPotion = 0,
-        ManaPotion = 1,
-        Torch = 2,
-        Count = 3
+        HealthPotion = 0, ManaPotion = 1, Torch = 2, Count = 3
     };
 
     struct ShopCatalogEntry
@@ -24,6 +22,7 @@ namespace DreamBox
         std::string_view name;
         int price;
         int initialStock;
+        CatalogItemId inventoryItem;
     };
 
     class ShopInventoryModel final
@@ -31,51 +30,63 @@ namespace DreamBox
     public:
         enum class Result
         {
-            Purchased,
-            InsufficientGold,
-            OutOfStock,
-            PaymentUnavailable
+            Purchased, InsufficientGold, OutOfStock,
+            PaymentUnavailable, InventoryFull
         };
 
-        static constexpr std::array<ShopCatalogEntry, 3> Catalog{{
-            {ShopItem::HealthPotion, "HEALTH POTION", 5, 8},
-            {ShopItem::ManaPotion, "MANA POTION", 8, 6},
-            {ShopItem::Torch, "TORCH", 3, 12}
+        inline static constexpr std::array<ShopCatalogEntry, 3> Catalog{{
+            {ShopItem::HealthPotion, "HEALTH POTION", 5, 8, CatalogItemId::HealthPotion},
+            {ShopItem::ManaPotion,   "MANA POTION",   8, 6, CatalogItemId::ManaPotion},
+            {ShopItem::Torch,        "TORCH",         3, 12, CatalogItemId::Torch}
         }};
 
         ShopInventoryModel() { Reset(); }
-
         void Reset()
         {
-            m_owned.fill(0);
+            m_bag.Clear();
             for (std::size_t i = 0; i < Catalog.size(); ++i)
                 m_stock[i] = Catalog[i].initialStock;
         }
 
-        int Owned(ShopItem item) const { return m_owned[Index(item)]; }
-        int Stock(ShopItem item) const { return m_stock[Index(item)]; }
+        int Owned(ShopItem item) const
+        {
+            const auto* entry = Entry(item);
+            return entry ? m_bag.Count(entry->inventoryItem) : 0;
+        }
+        int Stock(ShopItem item) const
+        {
+            const auto index = static_cast<std::size_t>(item);
+            return index < Catalog.size() ? m_stock[index] : 0;
+        }
+        const ItemBag& Bag() const { return m_bag; }
+        ItemBag& Bag() { return m_bag; }
 
-        // Charge callback must atomically deduct this price from the actual
-        // player Inventory. No supply/stock changes on failed payment.
+        // A successful purchase charges the existing Inventory exactly once,
+        // then inserts the item in the shared bag and decrements shop stock.
         template <typename Charge>
         Result Buy(ShopItem item, int goldBalance, Charge&& charge)
         {
-            const auto index = Index(item);
-            if (m_stock[index] == 0) return Result::OutOfStock;
-            const int price = Catalog[index].price;
-            if (goldBalance < price) return Result::InsufficientGold;
-            if (!charge(price)) return Result::PaymentUnavailable;
+            const auto index = static_cast<std::size_t>(item);
+            if (index >= Catalog.size()) return Result::OutOfStock;
+            const auto& entry = Catalog[index];
+            if (m_stock[index] <= 0) return Result::OutOfStock;
+            if (!m_bag.CanAdd(entry.inventoryItem, 1)) return Result::InventoryFull;
+            if (goldBalance < entry.price) return Result::InsufficientGold;
+            if (!charge(entry.price)) return Result::PaymentUnavailable;
+            // CanAdd was checked before charging; no other code can modify the
+            // bag during this synchronous transaction.
+            m_bag.Add(entry.inventoryItem, 1);
             --m_stock[index];
-            ++m_owned[index];
             return Result::Purchased;
         }
 
     private:
-        static std::size_t Index(ShopItem item)
+        static constexpr const ShopCatalogEntry* Entry(ShopItem item)
         {
-            return std::min(static_cast<std::size_t>(item), Catalog.size() - 1);
+            const auto index = static_cast<std::size_t>(item);
+            return index < Catalog.size() ? &Catalog[index] : nullptr;
         }
-        std::array<int, 3> m_owned{};
+        ItemBag m_bag;
         std::array<int, 3> m_stock{};
     };
 }

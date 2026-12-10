@@ -142,6 +142,10 @@ add_executable(
     include/DreamBox/NpcApproachController.h
     include/DreamBox/NpcConversationModel.h
     include/DreamBox/ShopInventoryModel.h
+    include/DreamBox/ItemCatalog.h
+    include/DreamBox/ItemBag.h
+    include/DreamBox/Spellbook.h
+    include/DreamBox/EquipmentLoadout.h
     include/DreamBox/ShopInteractionUI.h
     include/DreamBox/EditorCombinedHistory.h
     include/DreamBox/Text.h
@@ -670,4 +674,16 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ShopInventoryModelTests.cpp")
     target_include_directories(ShopInventoryModelTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME ShopInventoryModelTests COMMAND ShopInventoryModelTests)
+endif()
+
+# ==================================
+# Phase 15B: reusable item catalog, bag, and spellbook
+# Standard C++20 only; no SDL dependency.
+# ==================================
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ItemArchitectureTests.cpp")
+    add_executable(ItemArchitectureTests
+        ../tests/ItemArchitectureTests.cpp)
+    target_include_directories(ItemArchitectureTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME ItemArchitectureTests COMMAND ItemArchitectureTests)
 endif()

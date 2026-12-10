@@ -4,6 +4,9 @@
 #include "DreamBox/Inventory.h"
 #include "DreamBox/Text.h"
 #include "DreamBox/ShopInventoryModel.h"
+#include "DreamBox/Spellbook.h"
+#include "DreamBox/EquipmentLoadout.h"
+#include "DreamBox/ItemCatalog.h"
 
 #include <SDL3/SDL_blendmode.h>
 #include <SDL3/SDL_rect.h>
@@ -16,12 +19,12 @@
 #include <memory>
 #include <string>
 #include <utility>
+#include <vector>
 
 namespace DreamBox
 {
-    // Screen-space shop + visual inventory for Phase 15A. Uses the existing
-    // Inventory for coins; the purchasable supply counts are a small temporary
-    // extension until ItemId/Inventory are expanded with these new types.
+    // Phase 15B: shop and category-aware inventory view backed by ItemBag.
+    // The existing Inventory remains the sole authority for gold currency.
     class ShopInteractionUI final
     {
     public:
@@ -37,6 +40,10 @@ namespace DreamBox
             s.hovered = -1;
             s.feedback = "SELECT AN ITEM TO BUY";
             s.gold = 0;
+            s.inventoryTab = 0;
+            s.inventoryPage = 0;
+            s.book.Clear();
+            s.loadout.Clear();
             for (auto& label : s.labels) label = {};
         }
 
@@ -56,11 +63,48 @@ namespace DreamBox
         // inventory overlay modal and consumes all other clicks/key presses.
         static bool InventoryCloseRequested(const Input& input)
         {
+            State& s = Get();
             if (input.IsKeyPressed(SDL_SCANCODE_I) ||
                 input.IsKeyPressed(SDL_SCANCODE_ESCAPE)) return true;
-            if (!input.WasPointPressed()) return false;
-            const SDL_FPoint mouse = input.GetPointPosition();
-            return SDL_PointInRectFloat(&mouse, &InventoryClose);
+
+            int newTab = s.inventoryTab;
+            if (input.IsKeyPressed(SDL_SCANCODE_TAB) ||
+                input.IsKeyPressed(SDL_SCANCODE_RIGHT))
+                newTab = (newTab + 1) % InventoryTabCount;
+            else if (input.IsKeyPressed(SDL_SCANCODE_LEFT))
+                newTab = (newTab + InventoryTabCount - 1) % InventoryTabCount;
+            if (newTab != s.inventoryTab)
+            {
+                s.inventoryTab = newTab;
+                s.inventoryPage = 0;
+            }
+
+            if (input.WasPointPressed())
+            {
+                const SDL_FPoint mouse = input.GetPointPosition();
+                if (SDL_PointInRectFloat(&mouse, &InventoryClose)) return true;
+                for (int i = 0; i < InventoryTabCount; ++i)
+                {
+                    const SDL_FRect rect = InventoryTabRect(i);
+                    if (SDL_PointInRectFloat(&mouse, &rect))
+                    {
+                        s.inventoryTab = i;
+                        s.inventoryPage = 0;
+                        return false;
+                    }
+                }
+                if (SDL_PointInRectFloat(&mouse, &InventoryPrev))
+                    s.inventoryPage = std::max(0, s.inventoryPage - 1);
+                else if (SDL_PointInRectFloat(&mouse, &InventoryNext))
+                    ++s.inventoryPage; // clamped by RenderInventory and PageCount
+            }
+            if (input.IsKeyPressed(SDL_SCANCODE_PAGEUP))
+                s.inventoryPage = std::max(0, s.inventoryPage - 1);
+            if (input.IsKeyPressed(SDL_SCANCODE_PAGEDOWN))
+                ++s.inventoryPage;
+            const int maxPage = std::max(0, InventoryPages(s) - 1);
+            s.inventoryPage = std::min(s.inventoryPage, maxPage);
+            return false;
         }
 
         static void HandleInput(const Input& input, Inventory& wallet)
@@ -168,49 +212,109 @@ namespace DreamBox
             State& s = Get();
             BeginModal(renderer, InventoryPanel);
             DrawClose(renderer, InventoryClose);
-            DrawLabel(13, "INVENTORY", 22.0f, 640, 157);
-            DrawLabel(14, "ITEMS OWNED - THIS GAME SESSION", 13.0f, 640, 199);
-            DrawLine(renderer, 335, 233, 945, 233);
+            DrawLabel(13, "INVENTORY", 22.0f, 640, 145);
+            DrawLabel(14, "ITEMS OWNED - THIS GAME SESSION", 12.0f, 640, 183);
+            DrawLine(renderer, 335, 218, 945, 218);
 
-            // Gold is still owned by the existing Inventory. Bought supplies
-            // are displayed alongside it in this temporary unified view.
-            for (int i = 0; i < 4; ++i)
+            constexpr std::array<const char*, InventoryTabCount> names{{
+                "ALL", "ITEMS", "EQUIPMENT", "MATERIALS", "SPELLS"
+            }};
+            for (int i = 0; i < InventoryTabCount; ++i)
             {
-                const float x = i % 2 == 0 ? 341.0f : 656.0f;
-                const float y = i / 2 == 0 ? 252.0f : 375.0f;
-                const SDL_FRect cell{x, y, 282.0f, 104.0f};
+                const SDL_FRect tab = InventoryTabRect(i);
+                const bool active = i == s.inventoryTab;
+                Fill(renderer, tab, active ? 65 : 45,
+                     active ? 96 : 65, active ? 126 : 85);
+                Outline(renderer, tab, active ? 231 : 103,
+                        active ? 187 : 131, active ? 102 : 157);
+                DrawLabel(15 + i, names[static_cast<std::size_t>(i)],
+                          11.0f, tab.x + tab.w * 0.5f, tab.y + 7);
+            }
+
+            const std::vector<InventoryEntry> visible = InventoryEntries(s);
+            constexpr std::size_t perPage = 6;
+            const std::size_t pages = std::max<std::size_t>(1,
+                (visible.size() + perPage - 1) / perPage);
+            const std::size_t page = std::min<std::size_t>(
+                static_cast<std::size_t>(std::max(0, s.inventoryPage)), pages - 1);
+            for (std::size_t slot = 0; slot < perPage; ++slot)
+            {
+                const std::size_t index = page * perPage + slot;
+                if (index >= visible.size()) break;
+                const float x = slot % 2 == 0 ? 341.0f : 656.0f;
+                const float y = 283.0f + static_cast<float>(slot / 2) * 99.0f;
+                const SDL_FRect cell{x, y, 282.0f, 89.0f};
                 Fill(renderer, cell, 44, 61, 82);
                 Outline(renderer, cell, 91, 119, 146);
-                if (i == 0)
-                {
-                    DrawGoldIcon(renderer, x + 11, y + 25, 49);
-                    DrawLabel(15, "GOLD COINS", 15.0f, x + 180, y + 26);
-                    DrawLabel(16, "x" + std::to_string(s.gold),
-                              18.0f, x + 180, y + 56);
-                }
+                const InventoryEntry& item = visible[index];
+                if (item.currency)
+                    DrawGoldIcon(renderer, x + 11, y + 19, 49);
+                else if (item.spell)
+                    DrawSpellIcon(renderer, item.spellId, x + 11, y + 19, 49);
                 else
-                {
-                    const auto& item = ShopInventoryModel::Catalog[static_cast<std::size_t>(i - 1)];
-                    DrawIcon(renderer, item.item, x + 11, y + 25, 49);
-                    DrawLabel(17 + (i - 1) * 2, std::string(item.name),
-                              14.0f, x + 180, y + 26);
-                    DrawLabel(18 + (i - 1) * 2,
-                              "x" + std::to_string(s.model.Owned(item.item)),
-                              18.0f, x + 180, y + 56);
-                }
+                    DrawItemIcon(renderer, item.item, x + 11, y + 19, 49);
+                DrawLabel(20 + slot * 2, item.name,
+                          13.0f, x + 179, y + 19);
+                DrawLabel(21 + slot * 2,
+                          item.spell ? "LEARNED" : (item.equipped ? "EQUIPPED" : "x" + std::to_string(item.count)),
+                          16.0f, x + 179, y + 47);
             }
-            DrawLabel(23, "I / ESC or X to close. Supplies are session-only in Phase 15A.",
-                      12.0f, 640, 560);
+            if (visible.empty())
+                DrawLabel(35, s.inventoryTab == 4 ? "NO SPELLS LEARNED YET"
+                              : "NO ITEMS IN THIS CATEGORY",
+                          16.0f, 640, 398);
+
+            const bool canPrev = page > 0;
+            const bool canNext = page + 1 < pages;
+            Fill(renderer, InventoryPrev, canPrev ? 55 : 35,
+                 canPrev ? 82 : 49, canPrev ? 108 : 65);
+            Fill(renderer, InventoryNext, canNext ? 55 : 35,
+                 canNext ? 82 : 49, canNext ? 108 : 65);
+            Outline(renderer, InventoryPrev, 91, 117, 143);
+            Outline(renderer, InventoryNext, 91, 117, 143);
+            DrawLabel(33, "PREV", 12.0f, 384, 593);
+            DrawLabel(34, "NEXT", 12.0f, 896, 593);
+            DrawLabel(36, "PAGE " + std::to_string(page + 1) + "/" +
+                      std::to_string(pages) + "  |  " +
+                      std::to_string(s.model.Bag().SlotsUsed()) +
+                      "/" + std::to_string(s.model.Bag().Capacity()) + " SLOTS",
+                      12.0f, 640, 594);
+            DrawLabel(37, "TAB/LEFT/RIGHT: categories | PGUP/PGDN: pages | I/ESC/X: close",
+                      11.0f, 640, 628);
             EndModal(renderer);
         }
 
+        // For pickups/loot systems in a later phase: everyone writes to the
+        // same bag; the screen automatically renders new catalog entries.
+        static ItemBag& Backpack() { return Get().model.Bag(); }
+        static const Spellbook& Spells() { return Get().book; }
+        static Spellbook& MutableSpells() { return Get().book; }
+        static EquipmentLoadout& Loadout() { return Get().loadout; }
         static const ShopInventoryModel& Supplies() { return Get().model; }
 
     private:
         inline static constexpr SDL_FRect ShopPanel{314, 131, 652, 501};
         inline static constexpr SDL_FRect ShopClose{921, 142, 34, 30};
-        inline static constexpr SDL_FRect InventoryPanel{314, 131, 652, 501};
-        inline static constexpr SDL_FRect InventoryClose{921, 142, 34, 30};
+        inline static constexpr SDL_FRect InventoryPanel{314, 112, 652, 550};
+        inline static constexpr SDL_FRect InventoryClose{921, 130, 34, 35};
+        inline static constexpr SDL_FRect InventoryPrev{342, 588, 84, 30};
+        inline static constexpr SDL_FRect InventoryNext{854, 588, 84, 30};
+        static constexpr int InventoryTabCount = 5;
+        static SDL_FRect InventoryTabRect(int i)
+        {
+            return {335.0f + i * 122.0f, 233.0f, 117.0f, 32.0f};
+        }
+        struct InventoryEntry
+        {
+            std::string name;
+            int count = 0;
+            CatalogItemId item = CatalogItemId::HealthPotion;
+            SpellId spellId = SpellId::Firebolt;
+            bool currency = false;
+            bool spell = false;
+            bool equipped = false;
+        };
+
 
         struct Label
         {
@@ -228,10 +332,56 @@ namespace DreamBox
             int hovered = -1;
             std::string feedback;
             int gold = 0;
-            std::array<Label, 24> labels{};
+            int inventoryTab = 0;
+            int inventoryPage = 0;
+            Spellbook book;
+            EquipmentLoadout loadout;
+            std::array<Label, 48> labels{};
             SDL_BlendMode prior = SDL_BLENDMODE_NONE;
         };
         static State& Get() { static State state; return state; }
+        static std::vector<InventoryEntry> InventoryEntries(const State& s)
+        {
+            std::vector<InventoryEntry> out;
+            // ALL and ITEMS show the legacy currency in one place, without
+            // duplicating its actual balance in ItemBag.
+            if (s.inventoryTab == 0 || s.inventoryTab == 1)
+                out.push_back({"GOLD COINS", s.gold, {}, {}, true, false});
+            for (const auto& def : ItemCatalog::Entries)
+            {
+                if (s.inventoryTab == 4) continue;
+                const int count = s.model.Bag().Count(def.id);
+                if (count <= 0) continue;
+                if (s.inventoryTab == 1 && def.category != ItemCategory::Consumables &&
+                    def.category != ItemCategory::Utilities) continue;
+                if (s.inventoryTab == 2 && def.category != ItemCategory::Equipment) continue;
+                if (s.inventoryTab == 3 && def.category != ItemCategory::Materials) continue;
+                out.push_back({std::string(def.name), count, def.id, {}, false, false});
+            }
+            if (s.inventoryTab == 0 || s.inventoryTab == 2)
+            {
+                for (const EquipmentSlot slot : {EquipmentSlot::MainHand, EquipmentSlot::OffHand})
+                {
+                    const auto equipped = s.loadout.Equipped(slot);
+                    if (!equipped) continue;
+                    const ItemDefinition* def = ItemCatalog::Find(*equipped);
+                    if (def)
+                        out.push_back({std::string(def->name), 1, def->id, {}, false, false, true});
+                }
+            }
+            if (s.inventoryTab == 0 || s.inventoryTab == 4)
+            {
+                for (const auto& def : Spellbook::Catalog)
+                    if (s.book.Knows(def.id))
+                        out.push_back({std::string(def.name), 1, {}, def.id, false, true});
+            }
+            return out;
+        }
+        static int InventoryPages(const State& s)
+        {
+            return std::max(1, static_cast<int>((InventoryEntries(s).size() + 5) / 6));
+        }
+
         static SDL_FRect ShopRow(int i)
         {
             return {335.0f, 251.0f + 99.0f * i, 610.0f, 89.0f};
@@ -326,6 +476,61 @@ namespace DreamBox
             Outline(r, {x, y, sz, sz}, 102, 133, 166);
         }
 
+        static void DrawItemIcon(SDL_Renderer* r, CatalogItemId id,
+                                 float x, float y, float size)
+        {
+            switch (id)
+            {
+            case CatalogItemId::HealthPotion:
+                DrawIcon(r, ShopItem::HealthPotion, x, y, size); return;
+            case CatalogItemId::ManaPotion:
+                DrawIcon(r, ShopItem::ManaPotion, x, y, size); return;
+            case CatalogItemId::Torch:
+                DrawIcon(r, ShopItem::Torch, x, y, size); return;
+            default: break;
+            }
+            Fill(r, {x,y,size,size}, 25, 38, 53);
+            if (id == CatalogItemId::IronSword)
+            {
+                Fill(r, {x+22,y+6,6,30}, 179, 201, 219);
+                Fill(r, {x+17,y+28,16,6}, 207, 170, 82);
+                Fill(r, {x+23,y+34,4,10}, 99, 65, 44);
+            }
+            else if (id == CatalogItemId::WoodenShield)
+            {
+                Fill(r, {x+12,y+8,26,28}, 144, 103, 61);
+                Fill(r, {x+16,y+12,18,22}, 98, 131, 154);
+                Fill(r, {x+23,y+12,4,22}, 209, 180, 105);
+            }
+            else if (id == CatalogItemId::IronOre)
+            {
+                Fill(r, {x+12,y+24,32,15}, 90, 105, 116);
+                Fill(r, {x+17,y+12,19,22}, 157, 172, 182);
+                Fill(r, {x+21,y+15,10,8}, 199, 210, 217);
+            }
+            else
+            {
+                Fill(r, {x+15,y+15,20,20}, 117, 144, 164);
+            }
+            Outline(r, {x,y,size,size}, 102, 133, 166);
+        }
+        static void DrawSpellIcon(SDL_Renderer* r, SpellId spell,
+                                  float x, float y, float size)
+        {
+            Fill(r, {x,y,size,size}, 28, 40, 62);
+            if (spell == SpellId::Firebolt)
+            {
+                Fill(r, {x+17,y+17,18,26}, 240, 111, 51);
+                Fill(r, {x+22,y+9,9,25}, 254, 189, 76);
+            }
+            else
+            {
+                Fill(r, {x+21,y+10,8,31}, 174, 225, 180);
+                Fill(r, {x+10,y+21,30,8}, 174, 225, 180);
+            }
+            Outline(r, {x,y,size,size}, 102, 133, 166);
+        }
+
         // Compile-time adapter for existing Inventory versions. A purchase is
         // NOT permitted if the inventory cannot genuinely deduct the coins.
         template <typename Inv>
@@ -372,6 +577,9 @@ namespace DreamBox
                 break;
             case ShopInventoryModel::Result::PaymentUnavailable:
                 s.feedback = "PURCHASE FAILED - GOLD CANNOT BE DEDUCTED";
+                break;
+            case ShopInventoryModel::Result::InventoryFull:
+                s.feedback = "INVENTORY FULL";
                 break;
             }
         }
