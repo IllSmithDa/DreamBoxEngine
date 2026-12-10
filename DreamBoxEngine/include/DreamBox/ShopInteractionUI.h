@@ -43,7 +43,7 @@ namespace DreamBox
             s.gold = 0;
             s.inventoryTab = 0;
             s.inventoryPage = 0;
-            s.inventoryFeedback = "CLICK A HEALTH POTION TO USE IT (+35 HP)";
+            s.inventoryFeedback = "POTIONS: HEAL  |  SWORD: EQUIP";
             s.book.Clear();
             s.loadout.Clear();
             for (auto& label : s.labels) label = {};
@@ -88,9 +88,28 @@ namespace DreamBox
                     283.0f + static_cast<float>(local / 2) * 99.0f,
                     282.0f, 89.0f};
                 if (!SDL_PointInRectFloat(&click, &cell)) continue;
-                if (!items[index].currency && !items[index].spell &&
-                    items[index].item == CatalogItemId::HealthPotion)
-                    TryUseHealthPotion();
+                const InventoryEntry& entry = items[index];
+                if (!entry.currency && !entry.spell)
+                {
+                    if (entry.item == CatalogItemId::HealthPotion)
+                        TryUseHealthPotion();
+                    else if (entry.item == CatalogItemId::IronSword)
+                    {
+                        if (entry.equipped)
+                        {
+                            s.inventoryFeedback = s.loadout.TryUnequip(
+                                s.model.Bag(), EquipmentSlot::MainHand)
+                                ? "SWORD UNEQUIPPED" : "BAG FULL - CANNOT UNEQUIP";
+                        }
+                        else
+                        {
+                            s.inventoryFeedback = s.loadout.TryEquip(
+                                s.model.Bag(), CatalogItemId::IronSword)
+                                ? "IRON SWORD EQUIPPED - SPACE TO SWING"
+                                : "CANNOT EQUIP SWORD";
+                        }
+                    }
+                }
                 return;
             }
         }
@@ -317,7 +336,7 @@ namespace DreamBox
                       std::to_string(s.model.Bag().SlotsUsed()) +
                       "/" + std::to_string(s.model.Bag().Capacity()) + " SLOTS",
                       12.0f, 640, 594);
-            DrawLabel(37, "CLICK POTION / H: USE  |  TAB: CATEGORY  |  I/ESC/X: CLOSE",
+            DrawLabel(37, "CLICK POTION: USE  |  SWORD: EQUIP  |  TAB: CATEGORY  |  I/ESC/X: CLOSE",
                       11.0f, 640, 628);
             EndModal(renderer);
         }
@@ -372,7 +391,7 @@ namespace DreamBox
             int gold = 0;
             int inventoryTab = 0;
             int inventoryPage = 0;
-            std::string inventoryFeedback = "CLICK A HEALTH POTION TO USE IT (+35 HP)";
+            std::string inventoryFeedback = "POTIONS: HEAL  |  SWORD: EQUIP";
             Spellbook book;
             EquipmentLoadout loadout;
             std::array<Label, 48> labels{};

@@ -7,6 +7,7 @@
 #include "DreamBox/NpcApproachController.h"
 #include "DreamBox/WorldItemPickupSystem.h"
 #include "DreamBox/PlayerVitals.h"
+#include "DreamBox/MeleeAttackController.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -95,6 +96,7 @@ namespace DreamBox
         NpcDialogueController::BeginSession(renderer, inventoryFontPath);
         ShopInteractionUI::BeginSession(renderer, inventoryFontPath);
         PlayerVitals::Session().Reset();
+        MeleeAttackController::BeginSession();
 
 
         std::string texturePath =
@@ -377,6 +379,21 @@ namespace DreamBox
             movementY,
             deltaTime
         );
+
+        // Equipment-driven melee swing: visible only with an equipped sword.
+        // No NPC damage until a separate hostile/enemy system is introduced.
+        MeleeAttackController::Update(deltaTime, movementX, movementY);
+        if (input.IsKeyPressed(SDL_SCANCODE_SPACE))
+        {
+            const bool hasSword =
+                ShopInteractionUI::Loadout().Equipped(EquipmentSlot::MainHand)
+                == CatalogItemId::IronSword;
+            if (MeleeAttackController::TrySwing(hasSword))
+            {
+                CancelAutomaticAction();
+                m_interactions.ClearSelection();
+            }
+        }
 
 
         // ----------------------------------
@@ -671,6 +688,12 @@ namespace DreamBox
             m_player.Render(renderer);
         }
 
+
+        // Render the original code-drawn sword swing on top of the player.
+        // It shares the camera/gameplay coordinates used by player sprites.
+        if (ShopInteractionUI::Loadout().Equipped(EquipmentSlot::MainHand)
+            == CatalogItemId::IronSword)
+            MeleeAttackController::Render(renderer, m_player.GetBounds());
 
         if (m_showCollisionBounds)
         {

@@ -17,11 +17,11 @@ namespace DreamBox
 {
     namespace
     {
-        constexpr std::array<std::string_view, 12> Types{{
+        constexpr std::array<std::string_view, 13> Types{{
             "tree", "boulder", "barrel", "crate", "bush", "campfire",
             "villager", "shopkeeper",
             "health_potion_pickup", "mana_potion_pickup", "torch_pickup",
-            "standing_torch"
+            "standing_torch", "iron_sword_pickup"
         }};
         constexpr std::string_view Magic = "DREAMBOX_OBJECTS_V1";
         bool Inside(int x, int y, int left, int top, int width, int height)
@@ -34,7 +34,7 @@ namespace DreamBox
             std::array<std::string_view, 12> rows;
         };
         // Tiny original pixel-art placeholders. Spaces are transparent.
-        const Sprite& Art(std::string_view type, bool flicker)
+        const Sprite& Art(std::string_view type, int frame)
         {
             static const Sprite tree{{
                 "    GGGG    ","  GGGGGGGG  "," GGGgGGGgGG "," GGGGGGGGGG ",
@@ -65,6 +65,23 @@ namespace DreamBox
                 "            ","     O      ","    OOO     ","    OOoo    ",
                 "   OOOOoo   ","   OOOOoo   ","    oooo    ","  WWYYYYWW  ",
                 " WWWYYYYWWW ","  Ww    wW  ","            ","            "
+            }};
+            // Three lightweight flame frames for campsite fires. The logs
+            // remain stationary while flames dance; no new PNG is required.
+            static const Sprite campfireFrame1{{
+                "      O     ","     OOO    ","    oOOOO   ","    OOooO   ",
+                "   OOOOO    ","    OOOo    ","    oooo    ","  WWYYYYWW  ",
+                " WWWYYYYWWW ","  Ww    wW  ","            ","            "
+            }};
+            static const Sprite campfireFrame2{{
+                "   O        ","   OOO      ","    OOOo    ","   oOOOO    ",
+                "    OOOO    ","    oOoo    ","    oooo    ","  WWYYYYWW  ",
+                " WWWYYYYWWW ","  Ww    wW  ","            ","            "
+            }};
+            static const Sprite ironSwordPickup{{
+                "            ","        LL  ","       LBL  ","      LBL   ",
+                "     LBL    ","    LBL     ","   LBL      ","  YYY       ",
+                "  WYW       ","   W        ","   W        ","            "
             }};
             // Friendly NPCs are original 12x12 placeholders. Future sprite
             // sheets can replace these without changing serialized IDs.
@@ -117,9 +134,12 @@ namespace DreamBox
             if (type == "health_potion_pickup") return healthPotion;
             if (type == "mana_potion_pickup") return manaPotion;
             if (type == "torch_pickup")
-                return flicker ? torchPickupFlicker : torchPickup;
+                return (frame % 2) ? torchPickupFlicker : torchPickup;
             if (type == "standing_torch")
-                return flicker ? standingTorchFlicker : standingTorch;
+                return (frame % 2) ? standingTorchFlicker : standingTorch;
+            if (type == "campfire")
+                return frame == 1 ? campfireFrame1 : (frame == 2 ? campfireFrame2 : campfire);
+            if (type == "iron_sword_pickup") return ironSwordPickup;
             if (type == "tree") return tree;
             if (type == "boulder") return boulder;
             if (type == "barrel") return barrel;
@@ -439,11 +459,15 @@ namespace DreamBox
         SDL_BlendMode previous = SDL_BLENDMODE_NONE;
         SDL_GetRenderDrawBlendMode(renderer, &previous);
         SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-        // About three flame frames per second. Both the editor preview and
-        // in-game object render use this same clock; all other sprites stay static.
-        const bool flicker = (type == "torch_pickup" || type == "standing_torch") &&
-            ((SDL_GetTicks() / 320u) % 2u != 0u);
-        const auto& art = Art(type, flicker);
+        // Time-based animation is independent of rendering FPS / VSync.
+        // Existing torches keep their two frames; campfires cycle three.
+        // Pickup art, props, and NPCs remain stationary.
+        const int frame = type == "campfire"
+            ? static_cast<int>((SDL_GetTicks() / 185u) % 3u)
+            : (type == "torch_pickup" || type == "standing_torch")
+                ? static_cast<int>((SDL_GetTicks() / 320u) % 2u)
+                : 0;
+        const auto& art = Art(type, frame);
         for (int y = 0; y < 12; ++y)
             for (int x = 0; x < 12; ++x)
             {

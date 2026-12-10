@@ -143,6 +143,7 @@ add_executable(
     include/DreamBox/NpcConversationModel.h
     include/DreamBox/ShopInventoryModel.h
     include/DreamBox/WorldItemPickupData.h
+    include/DreamBox/MeleeAttackController.h
     include/DreamBox/WorldItemPickupSystem.h
     include/DreamBox/PlayerVitals.h
     include/DreamBox/ItemCatalog.h
@@ -708,3 +709,19 @@ target_include_directories(WorldObjectPickupSaveTests PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/include")
 target_link_libraries(WorldObjectPickupSaveTests PRIVATE SDL3::SDL3)
 add_test(NAME WorldObjectPickupSaveTests COMMAND WorldObjectPickupSaveTests)
+
+# ----------------------------------
+# Phase 15D: animated campfire + starter melee weapon
+# ----------------------------------
+# Header-only attack controller; SDL3 is needed for its render interface.
+# The tests remain independent of the full gameplay scene.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15DTests.cpp")
+    add_executable(Phase15DTests
+        ../tests/Phase15DTests.cpp
+        src/WorldObjectLayer.cpp
+    )
+    target_include_directories(Phase15DTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(Phase15DTests PRIVATE SDL3::SDL3)
+    add_test(NAME Phase15DTests COMMAND Phase15DTests)
+endif()

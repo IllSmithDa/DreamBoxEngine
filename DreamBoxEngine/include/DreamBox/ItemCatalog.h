@@ -59,7 +59,7 @@ namespace DreamBox
             {CatalogItemId::Torch, "torch", "TORCH", ItemCategory::Utilities,
                 ItemAction::Place, ItemIcon::Torch, EquipmentSlot::None, 20, "A light source for future dark areas."},
             {CatalogItemId::IronSword, "iron_sword", "IRON SWORD", ItemCategory::Equipment,
-                ItemAction::Equip, ItemIcon::Sword, EquipmentSlot::MainHand, 1, "Starter melee weapon (not equippable yet)."},
+                ItemAction::Equip, ItemIcon::Sword, EquipmentSlot::MainHand, 1, "A basic sword. Equip it in inventory to swing with Space."},
             {CatalogItemId::WoodenShield, "wooden_shield", "WOODEN SHIELD", ItemCategory::Equipment,
                 ItemAction::Equip, ItemIcon::Shield, EquipmentSlot::OffHand, 1, "Starter shield (not equippable yet)."},
             {CatalogItemId::IronOre, "iron_ore", "IRON ORE", ItemCategory::Materials,

@@ -105,6 +105,7 @@ namespace DreamBox
             {"mana_potion_pickup", "Mana Potion", "OBJECTS", '\0', {65, 101, 224, 255}, "blue mana magic bottle collectible potion", 0},
             {"torch_pickup", "Torch (Pickup)", "OBJECTS", '\0', {255, 180, 44, 255}, "torch light collectible supply", 0},
             {"standing_torch", "Decorative Torch", "OBJECTS", '\0', {255, 180, 44, 255}, "decorative fixed standing torch flame light not collectible", 0},
+            {"iron_sword_pickup", "Iron Sword", "OBJECTS", '\0', {187, 205, 223, 255}, "weapon sword blade collectible equip main hand", 0},
             {"villager", "Villager", "NPCS", '\0', {60, 150, 170, 255}, "friendly citizen dialogue town", 0},
             {"shopkeeper", "Shopkeeper", "NPCS", '\0', {121, 81, 158, 255}, "friendly merchant trader shop dialogue", 0}
         });
