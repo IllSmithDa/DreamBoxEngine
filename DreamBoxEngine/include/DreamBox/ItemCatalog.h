@@ -25,9 +25,11 @@ namespace DreamBox
         None, Consume, Equip, Place
     };
 
+    // Slot IDs are stable, even before every type has equippable items.
+    // None is not a wearable slot and is never shown in the loadout.
     enum class EquipmentSlot : unsigned char
     {
-        None, MainHand, OffHand
+        None, MainHand, OffHand, Head, Chest, Hands, Legs, Feet, Accessory
     };
 
     enum class ItemIcon : unsigned char
@@ -61,7 +63,7 @@ namespace DreamBox
             {CatalogItemId::IronSword, "iron_sword", "IRON SWORD", ItemCategory::Equipment,
                 ItemAction::Equip, ItemIcon::Sword, EquipmentSlot::MainHand, 1, "A basic sword. Equip it in inventory to swing with Space."},
             {CatalogItemId::WoodenShield, "wooden_shield", "WOODEN SHIELD", ItemCategory::Equipment,
-                ItemAction::Equip, ItemIcon::Shield, EquipmentSlot::OffHand, 1, "Starter shield (not equippable yet)."},
+                ItemAction::Equip, ItemIcon::Shield, EquipmentSlot::OffHand, 1, "A basic offhand shield. Defense mechanics will be added later."},
             {CatalogItemId::IronOre, "iron_ore", "IRON ORE", ItemCategory::Materials,
                 ItemAction::None, ItemIcon::Ore, EquipmentSlot::None, 99, "A material for future crafting."}
         }};

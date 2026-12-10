@@ -75,39 +75,46 @@ namespace DreamBox
             }
             if (!input.WasPointPressed()) return;
             const SDL_FPoint click = input.GetPointPosition();
-            const auto items = InventoryEntries(s);
-            constexpr std::size_t pageSize = 6;
+            // Equipped displays all gear slots, including empty ones.
+            // Clicking occupied slots returns the item to the bag atomically.
+            const bool equippedView = s.inventoryTab == EquippedTab;
+            const std::size_t pageSize = equippedView ? EquipmentLoadout::Slots.size() : 6;
             const std::size_t page = static_cast<std::size_t>(
                 std::clamp(s.inventoryPage, 0, InventoryPages(s) - 1));
+            const auto items = equippedView ? std::vector<InventoryEntry>{}
+                                            : InventoryEntries(s);
             for (std::size_t local = 0; local < pageSize; ++local)
             {
                 const std::size_t index = page * pageSize + local;
-                if (index >= items.size()) break;
+                if (index >= (equippedView ? EquipmentLoadout::Slots.size()
+                                            : items.size())) break;
                 const SDL_FRect cell{
                     local % 2 == 0 ? 341.0f : 656.0f,
-                    283.0f + static_cast<float>(local / 2) * 99.0f,
-                    282.0f, 89.0f};
+                    283.0f + static_cast<float>(local / 2) *
+                        (equippedView ? 71.0f : 99.0f),
+                    282.0f, equippedView ? 65.0f : 89.0f};
                 if (!SDL_PointInRectFloat(&click, &cell)) continue;
+                if (equippedView)
+                {
+                    const EquipmentSlot slot = EquipmentLoadout::Slots[index];
+                    const auto worn = s.loadout.Equipped(slot);
+                    if (worn)
+                        s.inventoryFeedback = s.loadout.TryUnequip(s.model.Bag(), slot)
+                            ? std::string(EquipmentLoadout::SlotName(slot)) + " UNEQUIPPED"
+                            : "BAG FULL - CANNOT UNEQUIP";
+                    return;
+                }
                 const InventoryEntry& entry = items[index];
                 if (!entry.currency && !entry.spell)
                 {
                     if (entry.item == CatalogItemId::HealthPotion)
                         TryUseHealthPotion();
-                    else if (entry.item == CatalogItemId::IronSword)
+                    else if (const ItemDefinition* def = ItemCatalog::Find(entry.item);
+                             def && def->action == ItemAction::Equip)
                     {
-                        if (entry.equipped)
-                        {
-                            s.inventoryFeedback = s.loadout.TryUnequip(
-                                s.model.Bag(), EquipmentSlot::MainHand)
-                                ? "SWORD UNEQUIPPED" : "BAG FULL - CANNOT UNEQUIP";
-                        }
-                        else
-                        {
-                            s.inventoryFeedback = s.loadout.TryEquip(
-                                s.model.Bag(), CatalogItemId::IronSword)
-                                ? "IRON SWORD EQUIPPED - SPACE TO SWING"
-                                : "CANNOT EQUIP SWORD";
-                        }
+                        s.inventoryFeedback = s.loadout.TryEquip(s.model.Bag(), entry.item)
+                            ? std::string(def->name) + " EQUIPPED"
+                            : "CANNOT EQUIP - CHECK BAG SPACE";
                     }
                 }
                 return;
@@ -274,7 +281,7 @@ namespace DreamBox
             DrawLine(renderer, 335, 218, 945, 218);
 
             constexpr std::array<const char*, InventoryTabCount> names{{
-                "ALL", "ITEMS", "EQUIPMENT", "MATERIALS", "SPELLS"
+                "ALL", "ITEMS", "EQUIPMENT", "EQUIPPED", "MATERIALS", "SPELLS"
             }};
             for (int i = 0; i < InventoryTabCount; ++i)
             {
@@ -285,24 +292,48 @@ namespace DreamBox
                 Outline(renderer, tab, active ? 231 : 103,
                         active ? 187 : 131, active ? 102 : 157);
                 DrawLabel(15 + i, names[static_cast<std::size_t>(i)],
-                          11.0f, tab.x + tab.w * 0.5f, tab.y + 7);
+                          10.0f, tab.x + tab.w * 0.5f, tab.y + 7);
             }
 
-            const std::vector<InventoryEntry> visible = InventoryEntries(s);
-            constexpr std::size_t perPage = 6;
+            const bool equippedView = s.inventoryTab == EquippedTab;
+            const std::vector<InventoryEntry> visible = equippedView
+                ? std::vector<InventoryEntry>{} : InventoryEntries(s);
+            const std::size_t perPage = equippedView ? EquipmentLoadout::Slots.size() : 6;
+            const std::size_t entries = equippedView
+                ? EquipmentLoadout::Slots.size() : visible.size();
             const std::size_t pages = std::max<std::size_t>(1,
-                (visible.size() + perPage - 1) / perPage);
+                (entries + perPage - 1) / perPage);
             const std::size_t page = std::min<std::size_t>(
                 static_cast<std::size_t>(std::max(0, s.inventoryPage)), pages - 1);
             for (std::size_t slot = 0; slot < perPage; ++slot)
             {
                 const std::size_t index = page * perPage + slot;
-                if (index >= visible.size()) break;
+                if (index >= entries) break;
                 const float x = slot % 2 == 0 ? 341.0f : 656.0f;
-                const float y = 283.0f + static_cast<float>(slot / 2) * 99.0f;
-                const SDL_FRect cell{x, y, 282.0f, 89.0f};
+                const float y = 283.0f + static_cast<float>(slot / 2) *
+                    (equippedView ? 71.0f : 99.0f);
+                const SDL_FRect cell{x, y, 282.0f, equippedView ? 65.0f : 89.0f};
                 Fill(renderer, cell, 44, 61, 82);
                 Outline(renderer, cell, 91, 119, 146);
+                if (equippedView)
+                {
+                    const EquipmentSlot gearSlot = EquipmentLoadout::Slots[index];
+                    const auto worn = s.loadout.Equipped(gearSlot);
+                    if (worn)
+                        DrawItemIcon(renderer, *worn, x + 11, y + 10, 45);
+                    else
+                    {
+                        Fill(renderer, {x+11, y+10, 45, 45}, 34, 47, 62);
+                        Outline(renderer, {x+11, y+10, 45, 45}, 73, 99, 126);
+                    }
+                    DrawLabel(64 + slot * 2,
+                              EquipmentLoadout::SlotName(gearSlot),
+                              11.0f, x + 179, y + 8);
+                    const ItemDefinition* def = worn ? ItemCatalog::Find(*worn) : nullptr;
+                    DrawLabel(65 + slot * 2, def ? std::string(def->name) : "EMPTY",
+                              13.0f, x + 179, y + 31);
+                    continue;
+                }
                 const InventoryEntry& item = visible[index];
                 if (item.currency)
                     DrawGoldIcon(renderer, x + 11, y + 19, 49);
@@ -310,14 +341,14 @@ namespace DreamBox
                     DrawSpellIcon(renderer, item.spellId, x + 11, y + 19, 49);
                 else
                     DrawItemIcon(renderer, item.item, x + 11, y + 19, 49);
-                DrawLabel(20 + slot * 2, item.name,
+                DrawLabel(40 + slot * 2, item.name,
                           13.0f, x + 179, y + 19);
-                DrawLabel(21 + slot * 2,
-                          item.spell ? "LEARNED" : (item.equipped ? "EQUIPPED" : "x" + std::to_string(item.count)),
+                DrawLabel(41 + slot * 2,
+                          item.spell ? "LEARNED" : "x" + std::to_string(item.count),
                           16.0f, x + 179, y + 47);
             }
-            if (visible.empty())
-                DrawLabel(35, s.inventoryTab == 4 ? "NO SPELLS LEARNED YET"
+            if (entries == 0)
+                DrawLabel(35, s.inventoryTab == SpellsTab ? "NO SPELLS LEARNED YET"
                               : "NO ITEMS IN THIS CATEGORY",
                           16.0f, 640, 398);
 
@@ -331,12 +362,17 @@ namespace DreamBox
             Outline(renderer, InventoryNext, 91, 117, 143);
             DrawLabel(33, "PREV", 12.0f, 384, 593);
             DrawLabel(34, "NEXT", 12.0f, 896, 593);
+            const std::string status = equippedView
+                ? std::to_string(s.loadout.FilledSlots()) + "/" +
+                  std::to_string(EquipmentLoadout::Slots.size()) + " GEAR SLOTS FILLED"
+                : std::to_string(s.model.Bag().SlotsUsed()) + "/" +
+                  std::to_string(s.model.Bag().Capacity()) + " BAG SLOTS";
             DrawLabel(36, "PAGE " + std::to_string(page + 1) + "/" +
-                      std::to_string(pages) + "  |  " +
-                      std::to_string(s.model.Bag().SlotsUsed()) +
-                      "/" + std::to_string(s.model.Bag().Capacity()) + " SLOTS",
+                      std::to_string(pages) + "  |  " + status,
                       12.0f, 640, 594);
-            DrawLabel(37, "CLICK POTION: USE  |  SWORD: EQUIP  |  TAB: CATEGORY  |  I/ESC/X: CLOSE",
+            DrawLabel(37,
+                      equippedView ? "CLICK EQUIPPED GEAR: UNEQUIP  |  TAB: CATEGORY  |  I/ESC/X: CLOSE"
+                                   : "CLICK POTION: USE  |  CLICK GEAR: EQUIP  |  TAB: CATEGORY  |  I/ESC/X: CLOSE",
                       11.0f, 640, 628);
             EndModal(renderer);
         }
@@ -356,10 +392,13 @@ namespace DreamBox
         inline static constexpr SDL_FRect InventoryClose{921, 130, 34, 35};
         inline static constexpr SDL_FRect InventoryPrev{342, 588, 84, 30};
         inline static constexpr SDL_FRect InventoryNext{854, 588, 84, 30};
-        static constexpr int InventoryTabCount = 5;
+        static constexpr int EquippedTab = 3;
+        static constexpr int SpellsTab = 5;
+        static constexpr int InventoryTabCount = 6;
         static SDL_FRect InventoryTabRect(int i)
         {
-            return {335.0f + i * 122.0f, 233.0f, 117.0f, 32.0f};
+            // Six tabs fit inside the existing inventory panel (610px).
+            return {335.0f + i * 102.0f, 233.0f, 96.0f, 32.0f};
         }
         struct InventoryEntry
         {
@@ -394,7 +433,7 @@ namespace DreamBox
             std::string inventoryFeedback = "POTIONS: HEAL  |  SWORD: EQUIP";
             Spellbook book;
             EquipmentLoadout loadout;
-            std::array<Label, 48> labels{};
+            std::array<Label, 96> labels{};
             SDL_BlendMode prior = SDL_BLENDMODE_NONE;
         };
         static State& Get() { static State state; return state; }
@@ -407,27 +446,19 @@ namespace DreamBox
                 out.push_back({"GOLD COINS", s.gold, {}, {}, true, false});
             for (const auto& def : ItemCatalog::Entries)
             {
-                if (s.inventoryTab == 4) continue;
+                if (s.inventoryTab == EquippedTab || s.inventoryTab == SpellsTab)
+                    continue;
                 const int count = s.model.Bag().Count(def.id);
                 if (count <= 0) continue;
                 if (s.inventoryTab == 1 && def.category != ItemCategory::Consumables &&
                     def.category != ItemCategory::Utilities) continue;
                 if (s.inventoryTab == 2 && def.category != ItemCategory::Equipment) continue;
-                if (s.inventoryTab == 3 && def.category != ItemCategory::Materials) continue;
+                if (s.inventoryTab == 4 && def.category != ItemCategory::Materials) continue;
                 out.push_back({std::string(def.name), count, def.id, {}, false, false});
             }
-            if (s.inventoryTab == 0 || s.inventoryTab == 2)
-            {
-                for (const EquipmentSlot slot : {EquipmentSlot::MainHand, EquipmentSlot::OffHand})
-                {
-                    const auto equipped = s.loadout.Equipped(slot);
-                    if (!equipped) continue;
-                    const ItemDefinition* def = ItemCatalog::Find(*equipped);
-                    if (def)
-                        out.push_back({std::string(def->name), 1, def->id, {}, false, false, true});
-                }
-            }
-            if (s.inventoryTab == 0 || s.inventoryTab == 4)
+            // Equipped items are shown only in EQUIPPED, not duplicated in
+            // backpack views. Learned spells remain separate from the bag.
+            if (s.inventoryTab == 0 || s.inventoryTab == SpellsTab)
             {
                 for (const auto& def : Spellbook::Catalog)
                     if (s.book.Knows(def.id))
@@ -437,7 +468,9 @@ namespace DreamBox
         }
         static int InventoryPages(const State& s)
         {
-            return std::max(1, static_cast<int>((InventoryEntries(s).size() + 5) / 6));
+            if (s.inventoryTab == EquippedTab) return 1; // all eight fit
+            const std::size_t count = InventoryEntries(s).size();
+            return std::max(1, static_cast<int>((count + 5) / 6));
         }
 
         static SDL_FRect ShopRow(int i)

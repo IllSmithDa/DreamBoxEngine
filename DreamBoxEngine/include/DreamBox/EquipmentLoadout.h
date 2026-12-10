@@ -3,6 +3,7 @@
 #include "DreamBox/ItemBag.h"
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <utility>
 
@@ -14,6 +15,38 @@ namespace DreamBox
     class EquipmentLoadout final
     {
     public:
+        // Public slot order is the UI order; UI never keeps a duplicate list.
+        inline static constexpr std::array<EquipmentSlot, 8> Slots{{
+            EquipmentSlot::MainHand, EquipmentSlot::OffHand,
+            EquipmentSlot::Head, EquipmentSlot::Chest,
+            EquipmentSlot::Hands, EquipmentSlot::Legs,
+            EquipmentSlot::Feet, EquipmentSlot::Accessory
+        }};
+
+        static constexpr const char* SlotName(EquipmentSlot slot)
+        {
+            switch (slot)
+            {
+            case EquipmentSlot::MainHand: return "MAIN HAND";
+            case EquipmentSlot::OffHand: return "OFF HAND";
+            case EquipmentSlot::Head: return "HEAD";
+            case EquipmentSlot::Chest: return "CHEST";
+            case EquipmentSlot::Hands: return "HANDS";
+            case EquipmentSlot::Legs: return "LEGS";
+            case EquipmentSlot::Feet: return "FEET";
+            case EquipmentSlot::Accessory: return "ACCESSORY";
+            case EquipmentSlot::None: default: return "UNKNOWN";
+            }
+        }
+
+        int FilledSlots() const
+        {
+            int filled = 0;
+            for (const auto& item : m_equipped)
+                if (item.has_value()) ++filled;
+            return filled;
+        }
+
         std::optional<CatalogItemId> Equipped(EquipmentSlot slot) const
         {
             const int index = Index(slot);
@@ -55,9 +88,15 @@ namespace DreamBox
             {
             case EquipmentSlot::MainHand: return 0;
             case EquipmentSlot::OffHand: return 1;
+            case EquipmentSlot::Head: return 2;
+            case EquipmentSlot::Chest: return 3;
+            case EquipmentSlot::Hands: return 4;
+            case EquipmentSlot::Legs: return 5;
+            case EquipmentSlot::Feet: return 6;
+            case EquipmentSlot::Accessory: return 7;
             case EquipmentSlot::None: default: return -1;
             }
         }
-        std::array<std::optional<CatalogItemId>, 2> m_equipped{};
+        std::array<std::optional<CatalogItemId>, Slots.size()> m_equipped{};
     };
 }

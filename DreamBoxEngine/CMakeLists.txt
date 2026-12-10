@@ -725,3 +725,16 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15DTests.cpp")
     target_link_libraries(Phase15DTests PRIVATE SDL3::SDL3)
     add_test(NAME Phase15DTests COMMAND Phase15DTests)
 endif()
+
+# ----------------------------------
+# Phase 15E: equipment tab + reserved gear slots
+# Pure C++20 equipment tests; UI uses existing linked SDL3/SDL3_ttf targets.
+# ----------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15EEquipmentTabTests.cpp")
+    add_executable(Phase15EEquipmentTabTests
+        ../tests/Phase15EEquipmentTabTests.cpp
+    )
+    target_include_directories(Phase15EEquipmentTabTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase15EEquipmentTabTests COMMAND Phase15EEquipmentTabTests)
+endif()
