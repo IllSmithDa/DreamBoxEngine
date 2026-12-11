@@ -832,6 +832,35 @@ namespace DreamBox
                 Fill(r, part(17, 12, 19, 22), 157, 172, 182);
                 Fill(r, part(21, 15, 10, 8), 199, 210, 217);
             }
+            else if (id == CatalogItemId::LeatherCap)
+            {
+                Fill(r, part(10, 20, 30, 14), 147, 96, 59);
+                Fill(r, part(16, 12, 18, 12), 183, 126, 75);
+                Fill(r, part(8, 30, 34, 5), 94, 58, 38);
+            }
+            else if (id == CatalogItemId::LeatherVest)
+            {
+                Fill(r, part(12, 12, 10, 9), 142, 86, 49);
+                Fill(r, part(28, 12, 10, 9), 142, 86, 49);
+                Fill(r, part(15, 20, 20, 24), 156, 101, 62);
+                Fill(r, part(23, 20, 4, 24), 101, 59, 35);
+                Fill(r, part(15, 38, 20, 4), 190, 140, 80);
+            }
+            else if (id == CatalogItemId::TravelerBoots)
+            {
+                Fill(r, part(10, 10, 11, 27), 152, 104, 65);
+                Fill(r, part(29, 10, 11, 27), 152, 104, 65);
+                Fill(r, part(6, 32, 18, 11), 87, 56, 39);
+                Fill(r, part(26, 32, 18, 11), 87, 56, 39);
+            }
+            else if (id == CatalogItemId::CopperRing)
+            {
+                Fill(r, part(16, 16, 18, 5), 217, 129, 63);
+                Fill(r, part(12, 20, 6, 17), 217, 129, 63);
+                Fill(r, part(32, 20, 6, 17), 217, 129, 63);
+                Fill(r, part(17, 35, 16, 5), 217, 129, 63);
+                Fill(r, part(21, 10, 8, 10), 94, 195, 193);
+            }
             else
             {
                 Fill(r, part(15, 15, 20, 20), 117, 144, 164);

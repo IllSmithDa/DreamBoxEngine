@@ -738,3 +738,20 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15EEquipmentTabTests.cpp")
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase15EEquipmentTabTests COMMAND Phase15EEquipmentTabTests)
 endif()
+
+# ----------------------------------
+# Phase 15H: expanded world pickups, gear and material inventory
+# ----------------------------------
+# The test ships in DreamBox_Phase15H_World_Gear_and_Materials.zip.
+# This condition preserves compatibility with checkouts that do not
+# yet contain the Phase 15H test source.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15H_GearPickupTests.cpp")
+    add_executable(Phase15HGearTests
+        ../tests/Phase15H_GearPickupTests.cpp
+        src/WorldObjectLayer.cpp
+    )
+    target_include_directories(Phase15HGearTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(Phase15HGearTests PRIVATE SDL3::SDL3)
+    add_test(NAME Phase15HGearTests COMMAND Phase15HGearTests)
+endif()

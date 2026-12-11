@@ -17,11 +17,13 @@ namespace DreamBox
 {
     namespace
     {
-        constexpr std::array<std::string_view, 13> Types{{
+        constexpr std::array<std::string_view, 19> Types{{
             "tree", "boulder", "barrel", "crate", "bush", "campfire",
             "villager", "shopkeeper",
             "health_potion_pickup", "mana_potion_pickup", "torch_pickup",
-            "standing_torch", "iron_sword_pickup"
+            "standing_torch", "iron_sword_pickup",
+            "wooden_shield_pickup", "leather_cap_pickup", "leather_vest_pickup",
+            "traveler_boots_pickup", "copper_ring_pickup", "iron_ore_pickup"
         }};
         constexpr std::string_view Magic = "DREAMBOX_OBJECTS_V1";
         bool Inside(int x, int y, int left, int top, int width, int height)
@@ -83,6 +85,37 @@ namespace DreamBox
                 "     LBL    ","    LBL     ","   LBL      ","  YYY       ",
                 "  WYW       ","   W        ","   W        ","            "
             }};
+            // Additional equipment pickups reuse the same independent object layer.
+            static const Sprite woodenShield{{
+                "            ", "   YYYYYY   ", "  YWWWWWWY  ", "  YWBBBBWY  ",
+                "  YWBBBBWY  ", "  YWBYBBWY  ", "  YWBYBBWY  ", "   YWBBWY   ",
+                "   YWWWWY   ", "    YYYY    ", "     YY     ", "            "
+            }};
+            static const Sprite leatherCap{{
+                "            ", "   NNNNNN   ", "  NNNNNNNN  ", " NNNNnnNNNN ",
+                " NNNNNNNNNN ", " NNnnNNnnNN ", " NNNNNNNNNN ", "  NNNNNNNN  ",
+                "  nNNNNNNn  ", "    nNNn    ", "            ", "            "
+            }};
+            static const Sprite leatherVest{{
+                "            ", "  NN    NN  ", " NNNN  NNNN ", " NNNNNNNNNN ",
+                " NNNNnnNNNN ", " NNNNnnNNNN ", "  NNNNNNNN  ", "  NNNNNNNN  ",
+                "  NNNNNNNN  ", "  NNNNNNNN  ", "   nNNNNn   ", "            "
+            }};
+            static const Sprite boots{{
+                "            ", "  NNN  NNN  ", "  NnN  NnN  ", "  NnN  NnN  ",
+                "  NNN  NNN  ", "  NNN  NNN  ", "  NNN  NNN  ", " NNNN  NNNN ",
+                " NnnN  NnnN ", " NNNN  NNNN ", " NNNN  NNNN ", "            "
+            }};
+            static const Sprite copperRing{{
+                "            ", "    VVVV    ", "   VIIIVV   ", "   VIIIVV   ",
+                "   IIIIII   ", "  III  III  ", "  II    II  ", "  II    II  ",
+                "  III  III  ", "   IIIIII   ", "            ", "            "
+            }};
+            static const Sprite ironOrePickup{{
+                "            ", "    LLLL    ", "   LBLLBB   ", "  bBBLLBBb  ",
+                " bBBLLLBBBb ", " bBBBLLBBBb ", " bBBBBBBBBb ", "  bBBBBBBb  ",
+                "   bBBBBb   ", "    bbbb    ", "            ", "            "
+            }};
             // Friendly NPCs are original 12x12 placeholders. Future sprite
             // sheets can replace these without changing serialized IDs.
             static const Sprite villager{{
@@ -140,6 +173,12 @@ namespace DreamBox
             if (type == "campfire")
                 return frame == 1 ? campfireFrame1 : (frame == 2 ? campfireFrame2 : campfire);
             if (type == "iron_sword_pickup") return ironSwordPickup;
+            if (type == "wooden_shield_pickup") return woodenShield;
+            if (type == "leather_cap_pickup") return leatherCap;
+            if (type == "leather_vest_pickup") return leatherVest;
+            if (type == "traveler_boots_pickup") return boots;
+            if (type == "copper_ring_pickup") return copperRing;
+            if (type == "iron_ore_pickup") return ironOrePickup;
             if (type == "tree") return tree;
             if (type == "boulder") return boulder;
             if (type == "barrel") return barrel;
@@ -177,6 +216,11 @@ namespace DreamBox
             case 'U': return {44, 105, 239, 255}; // mana potion liquid: blue
             case 'u': return {120, 185, 255, 255}; // mana liquid highlights
             case 'y': return {135, 95, 51, 255};
+            case 'N': return {148, 96, 58, 255}; // brown leather
+            case 'n': return {91, 54, 35, 255}; // leather shadow
+            case 'I': return {215, 126, 67, 255}; // copper
+            case 'i': return {154, 75, 37, 255}; // copper shadow
+            case 'V': return {97, 184, 183, 255}; // ring stone
             default: return {0, 0, 0, 0};
             }
         }

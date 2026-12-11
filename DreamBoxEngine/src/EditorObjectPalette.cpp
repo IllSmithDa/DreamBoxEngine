@@ -106,6 +106,12 @@ namespace DreamBox
             {"torch_pickup", "Torch (Pickup)", "OBJECTS", '\0', {255, 180, 44, 255}, "torch light collectible supply", 0},
             {"standing_torch", "Decorative Torch", "OBJECTS", '\0', {255, 180, 44, 255}, "decorative fixed standing torch flame light not collectible", 0},
             {"iron_sword_pickup", "Iron Sword", "OBJECTS", '\0', {187, 205, 223, 255}, "weapon sword blade collectible equip main hand", 0},
+            {"wooden_shield_pickup", "Wooden Shield", "OBJECTS", '\0', {154, 118, 70, 255}, "shield offhand defense equipment collectible", 0},
+            {"leather_cap_pickup", "Leather Cap", "OBJECTS", '\0', {154, 101, 63, 255}, "hat helmet leather head armor collectible", 0},
+            {"leather_vest_pickup", "Leather Vest", "OBJECTS", '\0', {154, 101, 63, 255}, "chest armor leather vest collectible", 0},
+            {"traveler_boots_pickup", "Traveler Boots", "OBJECTS", '\0', {130, 81, 48, 255}, "boots shoes feet armor collectible", 0},
+            {"copper_ring_pickup", "Copper Ring", "OBJECTS", '\0', {223, 141, 77, 255}, "ring accessory copper wearable collectible", 0},
+            {"iron_ore_pickup", "Iron Ore", "OBJECTS", '\0', {156, 174, 185, 255}, "crafting material iron ore mine rock collectible", 0},
             {"villager", "Villager", "NPCS", '\0', {60, 150, 170, 255}, "friendly citizen dialogue town", 0},
             {"shopkeeper", "Shopkeeper", "NPCS", '\0', {121, 81, 158, 255}, "friendly merchant trader shop dialogue", 0}
         });

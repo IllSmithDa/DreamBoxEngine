@@ -12,6 +12,7 @@ namespace DreamBox
     {
         HealthPotion, ManaPotion, Torch,
         IronSword, WoodenShield, IronOre,
+        LeatherCap, LeatherVest, TravelerBoots, CopperRing,
         Count
     };
 
@@ -34,7 +35,8 @@ namespace DreamBox
 
     enum class ItemIcon : unsigned char
     {
-        HealthPotion, ManaPotion, Torch, Sword, Shield, Ore
+        HealthPotion, ManaPotion, Torch, Sword, Shield, Ore,
+        Cap, Armor, Boots, Ring
     };
 
     struct ItemDefinition
@@ -53,7 +55,7 @@ namespace DreamBox
     class ItemCatalog final
     {
     public:
-        inline static constexpr std::array<ItemDefinition, 6> Entries{{
+        inline static constexpr std::array<ItemDefinition, 10> Entries{{
             {CatalogItemId::HealthPotion, "health_potion", "HEALTH POTION", ItemCategory::Consumables,
                 ItemAction::Consume, ItemIcon::HealthPotion, EquipmentSlot::None, 20, "Restores HP once health is implemented."},
             {CatalogItemId::ManaPotion, "mana_potion", "MANA POTION", ItemCategory::Consumables,
@@ -65,7 +67,15 @@ namespace DreamBox
             {CatalogItemId::WoodenShield, "wooden_shield", "WOODEN SHIELD", ItemCategory::Equipment,
                 ItemAction::Equip, ItemIcon::Shield, EquipmentSlot::OffHand, 1, "A basic offhand shield. Defense mechanics will be added later."},
             {CatalogItemId::IronOre, "iron_ore", "IRON ORE", ItemCategory::Materials,
-                ItemAction::None, ItemIcon::Ore, EquipmentSlot::None, 99, "A material for future crafting."}
+                ItemAction::None, ItemIcon::Ore, EquipmentSlot::None, 99, "A material for future crafting."},
+            {CatalogItemId::LeatherCap, "leather_cap", "LEATHER CAP", ItemCategory::Equipment,
+                ItemAction::Equip, ItemIcon::Cap, EquipmentSlot::Head, 1, "A simple leather cap. Defensive attributes are not implemented yet."},
+            {CatalogItemId::LeatherVest, "leather_vest", "LEATHER VEST", ItemCategory::Equipment,
+                ItemAction::Equip, ItemIcon::Armor, EquipmentSlot::Chest, 1, "A lightweight leather vest. Defensive attributes are not implemented yet."},
+            {CatalogItemId::TravelerBoots, "traveler_boots", "TRAVELER BOOTS", ItemCategory::Equipment,
+                ItemAction::Equip, ItemIcon::Boots, EquipmentSlot::Feet, 1, "Sturdy traveling boots. Speed bonuses are not implemented yet."},
+            {CatalogItemId::CopperRing, "copper_ring", "COPPER RING", ItemCategory::Equipment,
+                ItemAction::Equip, ItemIcon::Ring, EquipmentSlot::Accessory, 1, "A simple copper ring. Magical bonuses are not implemented yet."}
         }};
 
         static constexpr const ItemDefinition* Find(CatalogItemId id)
