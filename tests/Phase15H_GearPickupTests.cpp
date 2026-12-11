@@ -1,4 +1,6 @@
 #include "DreamBox/WorldObjectLayer.h"
+#include <SDL3/SDL_render.h>
+#include <SDL3/SDL_surface.h>
 #include "DreamBox/WorldItemPickupData.h"
 #include "DreamBox/EquipmentLoadout.h"
 #include "DreamBox/ItemBag.h"
@@ -74,8 +76,24 @@ int main() {
         CHECK(restored.At(static_cast<int>(i)+2,4));
         CHECK(restored.At(static_cast<int>(i)+2,4)->type==gear[i].first);
     }
-    SDL_Renderer renderer{};
-    for(const auto& o:restored.Objects())
-        WorldObjectLayer::DrawIcon(&renderer,o.type,{0,0,32,32});
+    // SDL_Renderer is opaque in real SDL3, so do not create it on the stack.
+    // If an offscreen software renderer is available on this CI runner,
+    // also exercise the pixel-art drawing path without opening a window.
+    SDL_Surface* surface = SDL_CreateSurface(64, 64, SDL_PIXELFORMAT_RGBA8888);
+    if (surface) {
+        SDL_Renderer* renderer = SDL_CreateSoftwareRenderer(surface);
+        if (renderer) {
+            for (const auto& o : restored.Objects())
+                WorldObjectLayer::DrawIcon(renderer, o.type, {0, 0, 32, 32});
+            SDL_DestroyRenderer(renderer);
+        } else {
+            std::cout << "Optional offscreen renderer unavailable; "
+                         "object data checks still passed.\n";
+        }
+        SDL_DestroySurface(surface);
+    } else {
+        std::cout << "Optional offscreen surface unavailable; "
+                     "object data checks still passed.\n";
+    }
     std::filesystem::remove_all(temp);
 }
