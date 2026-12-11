@@ -27,7 +27,7 @@
 
 namespace DreamBox
 {
-    // Phase 15F: shared item bag plus unified equipment/backpack inventory view.
+    // Phase 15G: unified equipment/backpack view with corrected slot, icon, and empty-state layout.
     // The existing Inventory remains the sole authority for gold currency.
     class ShopInteractionUI final
     {
@@ -423,50 +423,79 @@ namespace DreamBox
 
         static void RenderUnifiedEquipment(SDL_Renderer* renderer, State& s)
         {
-            DrawLabel(24, "EQUIPPED LOADOUT", 12.0f, 482, 274);
-            DrawLabel(25, "BACKPACK GEAR", 12.0f, 797, 274);
-            // Eight fixed slots remain visible while the right side scrolls.
+            // Phase 15G: compact single-line loadout rows. The previous two
+            // lines of text per 33px row overlapped each other and the borders.
+            DrawLabel(24, "EQUIPPED LOADOUT", 12.0f, 482, 273);
+            DrawLabel(25, "BACKPACK GEAR", 12.0f, 797, 273);
+
+            // Eight fixed equipment slots; both columns share one text baseline.
             for (std::size_t i = 0; i < EquipmentLoadout::Slots.size(); ++i)
             {
                 const SDL_FRect cell = LoadoutCell(i);
-                const auto slot = EquipmentLoadout::Slots[i];
+                const EquipmentSlot slot = EquipmentLoadout::Slots[i];
                 const auto worn = s.loadout.Equipped(slot);
-                Fill(renderer, cell, 44, 61, 82);
-                Outline(renderer, cell, worn ? 173 : 86,
-                        worn ? 149 : 113, worn ? 96 : 139);
+                Fill(renderer, cell, worn ? 49 : 44, worn ? 70 : 61,
+                     worn ? 92 : 82);
+                Outline(renderer, cell, worn ? 183 : 86,
+                        worn ? 154 : 113, worn ? 98 : 139);
+
+                constexpr float IconSize = 26.0f;
+                const float iconX = cell.x + 6.0f;
+                const float iconY = cell.y + (cell.h - IconSize) * 0.5f;
                 if (worn)
-                    DrawItemIcon(renderer, *worn, cell.x + 5, cell.y + 4, 26);
+                    DrawItemIcon(renderer, *worn, iconX, iconY, IconSize);
                 else
                 {
-                    Fill(renderer, {cell.x+5, cell.y+4, 26, 26}, 34, 47, 62);
-                    Outline(renderer, {cell.x+5, cell.y+4, 26, 26}, 73, 99, 126);
+                    const SDL_FRect icon{iconX, iconY, IconSize, IconSize};
+                    Fill(renderer, icon, 34, 47, 62);
+                    Outline(renderer, icon, 73, 99, 126);
                 }
-                DrawLabel(64 + i * 2,
-                          EquipmentLoadout::SlotName(slot),
-                          10.0f, cell.x + 170, cell.y + 1);
+
+                // Slot name and equipped item on the SAME line; neither can
+                // overlap an adjacent row. These X coordinates are chosen so
+                // MAIN HAND/OFF HAND and future gear names have room to fit.
+                DrawLabel(64 + i * 2, EquipmentLoadout::SlotName(slot),
+                          10.0f, cell.x + 103.0f, cell.y + 9.0f);
                 const ItemDefinition* def = worn ? ItemCatalog::Find(*worn) : nullptr;
                 DrawLabel(65 + i * 2, def ? std::string(def->name) : "EMPTY",
-                          11.0f, cell.x + 170, cell.y + 17);
+                          10.0f, cell.x + 225.0f, cell.y + 9.0f);
             }
 
             const auto gear = BackpackEquipment(s);
             ClampGearScroll(s, gear.size());
-            for (int local = 0; local < GearRows; ++local)
+
+            // One cohesive backpack surface. Do not draw a stack of four large
+            // empty item cards when no gear is in the backpack.
+            const SDL_FRect gearSurface{652.0f, 307.0f, 278.0f, 243.0f};
+            Fill(renderer, gearSurface, 36, 50, 69);
+            Outline(renderer, gearSurface, 68, 91, 117);
+            if (gear.empty())
             {
-                const int index = s.gearScroll + local;
-                const SDL_FRect cell = GearCell(local);
-                Fill(renderer, cell, 38, 53, 73);
-                Outline(renderer, cell, 86, 113, 141);
-                if (index >= static_cast<int>(gear.size())) continue;
-                const InventoryEntry& item = gear[static_cast<std::size_t>(index)];
-                DrawItemIcon(renderer, item.item, cell.x + 7, cell.y + 6, 43);
-                DrawLabel(48 + static_cast<std::size_t>(local) * 2,
-                          item.name, 12.5f, cell.x + 177, cell.y + 9);
-                DrawLabel(49 + static_cast<std::size_t>(local) * 2,
-                          "x" + std::to_string(item.count) + "  |  CLICK TO EQUIP",
-                          10.5f, cell.x + 177, cell.y + 32);
+                DrawLabel(35, "NO GEAR IN BACKPACK", 12.0f,
+                          gearSurface.x + gearSurface.w * 0.5f, 393.0f);
+                DrawLabel(38, "UNEQUIP OR COLLECT GEAR", 10.0f,
+                          gearSurface.x + gearSurface.w * 0.5f, 423.0f);
             }
-            if (gear.empty()) DrawLabel(35, "NO GEAR IN BACKPACK", 13.0f, 796, 416);
+            else
+            {
+                for (int local = 0; local < GearRows; ++local)
+                {
+                    const int index = s.gearScroll + local;
+                    if (index >= static_cast<int>(gear.size())) break;
+                    const SDL_FRect cell = GearCell(local);
+                    Fill(renderer, cell, 44, 61, 82);
+                    Outline(renderer, cell, 86, 113, 141);
+                    const InventoryEntry& item = gear[static_cast<std::size_t>(index)];
+                    DrawItemIcon(renderer, item.item,
+                                 cell.x + 7.0f, cell.y + 6.0f, 43.0f);
+                    DrawLabel(48 + static_cast<std::size_t>(local) * 2,
+                              item.name, 12.0f,
+                              cell.x + 169.0f, cell.y + 9.0f);
+                    DrawLabel(49 + static_cast<std::size_t>(local) * 2,
+                              "x" + std::to_string(item.count) + "  |  EQUIP",
+                              10.0f, cell.x + 169.0f, cell.y + 32.0f);
+                }
+            }
 
             const int maxScroll = GearMaxScroll(gear.size());
             Fill(renderer, GearUp, s.gearScroll > 0 ? 54 : 35,
@@ -476,35 +505,40 @@ namespace DreamBox
                  s.gearScroll < maxScroll ? 106 : 65);
             Outline(renderer, GearUp, 93, 119, 148);
             Outline(renderer, GearDown, 93, 119, 148);
-            DrawLabel(26, "UP", 10.5f, GearUp.x + GearUp.w/2, GearUp.y + 6);
-            DrawLabel(27, "DOWN", 10.5f, GearDown.x + GearDown.w/2, GearDown.y + 6);
+            DrawLabel(26, "UP", 10.5f,
+                      GearUp.x + GearUp.w / 2.0f, GearUp.y + 6.0f);
+            DrawLabel(27, "DOWN", 10.5f,
+                      GearDown.x + GearDown.w / 2.0f, GearDown.y + 6.0f);
             DrawLabel(28,
                 gear.empty() ? "0 GEAR ITEMS" :
                 std::to_string(s.gearScroll + 1) + "-" +
                 std::to_string(std::min(static_cast<int>(gear.size()),
                                         s.gearScroll + GearRows)) +
                 " OF " + std::to_string(gear.size()),
-                10.0f, 795, 567);
-            // Scrollbar track and thumb allow jumping through a large bag.
-            Fill(renderer, GearTrack, 35, 48, 65);
-            if (!gear.empty())
+                10.0f, 795, 563);
+
+            // Only show the scrollbar when the bag contains enough distinct
+            // gear types to actually scroll.
+            if (maxScroll > 0)
             {
-                const float fraction = std::min(1.0f,
-                    static_cast<float>(GearRows) / static_cast<float>(gear.size()));
+                Fill(renderer, GearTrack, 35, 48, 65);
+                const float fraction = static_cast<float>(GearRows) /
+                                       static_cast<float>(gear.size());
                 const float thumbH = std::max(22.0f, GearTrack.h * fraction);
-                const float start = maxScroll == 0 ? 0.0f :
-                    static_cast<float>(s.gearScroll) / maxScroll;
+                const float start = static_cast<float>(s.gearScroll) / maxScroll;
                 Fill(renderer,
                      {GearTrack.x, GearTrack.y + start * (GearTrack.h - thumbH),
                       GearTrack.w, thumbH}, 120, 156, 187);
             }
+
             DrawLabel(36, std::to_string(s.loadout.FilledSlots()) + "/" +
                       std::to_string(EquipmentLoadout::Slots.size()) + " EQUIPPED  |  " +
                       std::to_string(s.model.Bag().SlotsUsed()) + "/" +
                       std::to_string(s.model.Bag().Capacity()) + " BAG SLOTS",
-                      12.0f, 640, 606);
-            DrawLabel(37, "CLICK LEFT TO UNEQUIP  |  RIGHT TO EQUIP  |  SCROLL / PGUP / PGDN  |  I/ESC/X: CLOSE",
-                      10.5f, 640, 629);
+                      12.0f, 640, 605);
+            DrawLabel(37,
+                      "CLICK SLOT: UNEQUIP  |  CLICK BACKPACK: EQUIP  |  WHEEL / PGUP / PGDN: SCROLL",
+                      10.0f, 640, 628);
         }
 
         // For pickups/loot systems in a later phase: everyone writes to the
@@ -770,28 +804,37 @@ namespace DreamBox
                 DrawIcon(r, ShopItem::Torch, x, y, size); return;
             default: break;
             }
-            Fill(r, {x,y,size,size}, 25, 38, 53);
+            Fill(r, {x, y, size, size}, 25, 38, 53);
+            // All equipment icons must fit the requested dimensions. The
+            // original coordinates were fixed at 49px, which made the sword
+            // extend outside the compact equipped-slot row when drawn at 26px.
+            const float scale = size / 49.0f;
+            const auto part = [=](float left, float top, float width, float height)
+            {
+                return SDL_FRect{x + left * scale, y + top * scale,
+                                 width * scale, height * scale};
+            };
             if (id == CatalogItemId::IronSword)
             {
-                Fill(r, {x+22,y+6,6,30}, 179, 201, 219);
-                Fill(r, {x+17,y+28,16,6}, 207, 170, 82);
-                Fill(r, {x+23,y+34,4,10}, 99, 65, 44);
+                Fill(r, part(22, 6, 6, 30), 179, 201, 219);
+                Fill(r, part(17, 28, 16, 6), 207, 170, 82);
+                Fill(r, part(23, 34, 4, 10), 99, 65, 44);
             }
             else if (id == CatalogItemId::WoodenShield)
             {
-                Fill(r, {x+12,y+8,26,28}, 144, 103, 61);
-                Fill(r, {x+16,y+12,18,22}, 98, 131, 154);
-                Fill(r, {x+23,y+12,4,22}, 209, 180, 105);
+                Fill(r, part(12, 8, 26, 28), 144, 103, 61);
+                Fill(r, part(16, 12, 18, 22), 98, 131, 154);
+                Fill(r, part(23, 12, 4, 22), 209, 180, 105);
             }
             else if (id == CatalogItemId::IronOre)
             {
-                Fill(r, {x+12,y+24,32,15}, 90, 105, 116);
-                Fill(r, {x+17,y+12,19,22}, 157, 172, 182);
-                Fill(r, {x+21,y+15,10,8}, 199, 210, 217);
+                Fill(r, part(12, 24, 32, 15), 90, 105, 116);
+                Fill(r, part(17, 12, 19, 22), 157, 172, 182);
+                Fill(r, part(21, 15, 10, 8), 199, 210, 217);
             }
             else
             {
-                Fill(r, {x+15,y+15,20,20}, 117, 144, 164);
+                Fill(r, part(15, 15, 20, 20), 117, 144, 164);
             }
             Outline(r, {x,y,size,size}, 102, 133, 166);
         }
