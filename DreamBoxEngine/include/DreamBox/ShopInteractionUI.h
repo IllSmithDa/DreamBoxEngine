@@ -10,11 +10,14 @@
 #include "DreamBox/PlayerVitals.h"
 
 #include <SDL3/SDL_blendmode.h>
+#include <SDL3/SDL_events.h>
+#include <SDL3/SDL_mouse.h>
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_scancode.h>
 
 #include <algorithm>
+#include <atomic>
 #include <array>
 #include <concepts>
 #include <memory>
@@ -24,10 +27,11 @@
 
 namespace DreamBox
 {
-    // Phase 15B: shop and category-aware inventory view backed by ItemBag.
+    // Phase 15F: shared item bag plus unified equipment/backpack inventory view.
     // The existing Inventory remains the sole authority for gold currency.
     class ShopInteractionUI final
     {
+        struct State;
     public:
         static void BeginSession(SDL_Renderer* renderer,
                                  const std::string& fontPath)
@@ -43,6 +47,13 @@ namespace DreamBox
             s.gold = 0;
             s.inventoryTab = 0;
             s.inventoryPage = 0;
+            s.gearScroll = 0;
+            s.gearWheel.store(0);
+            s.inventoryVisible.store(false);
+            // SDL has no polling getter for wheel motion. Observe wheel events
+            // without changing the engine's Input class or consuming events.
+            if (!s.wheelWatchInstalled)
+                s.wheelWatchInstalled = SDL_AddEventWatch(&ShopInteractionUI::ObserveWheel, nullptr);
             s.inventoryFeedback = "POTIONS: HEAL  |  SWORD: EQUIP";
             s.book.Clear();
             s.loadout.Clear();
@@ -61,49 +72,65 @@ namespace DreamBox
         }
         static void Close() { Get().open = false; }
 
-        // Items are owned by the same ItemBag as shop purchases and world
-        // pickups. An inventory click uses the displayed current-page item,
-        // not a hardcoded card position; currencies and other items do nothing.
+        // GameScene calls this before InventoryCloseRequested; tab/header
+        // clicks never overlap item cards, so one mouse click has one action.
         static void HandleInventoryItemUse(const Input& input)
         {
             State& s = Get();
-            const bool hotkey = input.IsKeyPressed(SDL_SCANCODE_H);
-            if (hotkey)
+            if (input.IsKeyPressed(SDL_SCANCODE_H))
             {
                 TryUseHealthPotion();
                 return;
             }
             if (!input.WasPointPressed()) return;
             const SDL_FPoint click = input.GetPointPosition();
-            // Equipped displays all gear slots, including empty ones.
-            // Clicking occupied slots returns the item to the bag atomically.
-            const bool equippedView = s.inventoryTab == EquippedTab;
-            const std::size_t pageSize = equippedView ? EquipmentLoadout::Slots.size() : 6;
-            const std::size_t page = static_cast<std::size_t>(
-                std::clamp(s.inventoryPage, 0, InventoryPages(s) - 1));
-            const auto items = equippedView ? std::vector<InventoryEntry>{}
-                                            : InventoryEntries(s);
-            for (std::size_t local = 0; local < pageSize; ++local)
+            if (s.inventoryTab == EquipmentTab)
             {
-                const std::size_t index = page * pageSize + local;
-                if (index >= (equippedView ? EquipmentLoadout::Slots.size()
-                                            : items.size())) break;
-                const SDL_FRect cell{
-                    local % 2 == 0 ? 341.0f : 656.0f,
-                    283.0f + static_cast<float>(local / 2) *
-                        (equippedView ? 71.0f : 99.0f),
-                    282.0f, equippedView ? 65.0f : 89.0f};
-                if (!SDL_PointInRectFloat(&click, &cell)) continue;
-                if (equippedView)
+                // Fixed loadout on the left, scrollable bag gear on the right.
+                for (std::size_t i = 0; i < EquipmentLoadout::Slots.size(); ++i)
                 {
-                    const EquipmentSlot slot = EquipmentLoadout::Slots[index];
-                    const auto worn = s.loadout.Equipped(slot);
-                    if (worn)
+                    const SDL_FRect cell = LoadoutCell(i);
+                    if (!SDL_PointInRectFloat(&click, &cell)) continue;
+                    const EquipmentSlot slot = EquipmentLoadout::Slots[i];
+                    if (s.loadout.Equipped(slot))
                         s.inventoryFeedback = s.loadout.TryUnequip(s.model.Bag(), slot)
                             ? std::string(EquipmentLoadout::SlotName(slot)) + " UNEQUIPPED"
                             : "BAG FULL - CANNOT UNEQUIP";
                     return;
                 }
+                const auto gear = BackpackEquipment(s);
+                ClampGearScroll(s, gear.size());
+                for (int local = 0; local < GearRows; ++local)
+                {
+                    const int index = s.gearScroll + local;
+                    if (index >= static_cast<int>(gear.size())) break;
+                    const SDL_FRect cell = GearCell(local);
+                    if (!SDL_PointInRectFloat(&click, &cell)) continue;
+                    const InventoryEntry& item = gear[static_cast<std::size_t>(index)];
+                    const ItemDefinition* def = ItemCatalog::Find(item.item);
+                    if (def && def->action == ItemAction::Equip)
+                    {
+                        s.inventoryFeedback = s.loadout.TryEquip(s.model.Bag(), item.item)
+                            ? std::string(def->name) + " EQUIPPED"
+                            : "CANNOT EQUIP - CHECK BAG SPACE";
+                        ClampGearScroll(s, BackpackEquipment(s).size());
+                    }
+                    return;
+                }
+                return;
+            }
+            const auto items = InventoryEntries(s);
+            const std::size_t page = static_cast<std::size_t>(
+                std::clamp(s.inventoryPage, 0, InventoryPages(s) - 1));
+            for (std::size_t local = 0; local < 6; ++local)
+            {
+                const std::size_t index = page * 6 + local;
+                if (index >= items.size()) break;
+                const SDL_FRect cell{
+                    local % 2 == 0 ? 341.0f : 656.0f,
+                    283.0f + static_cast<float>(local / 2) * 99.0f,
+                    282.0f, 89.0f};
+                if (!SDL_PointInRectFloat(&click, &cell)) continue;
                 const InventoryEntry& entry = items[index];
                 if (!entry.currency && !entry.spell)
                 {
@@ -121,13 +148,17 @@ namespace DreamBox
             }
         }
 
-        // Returns true to dismiss the visual inventory. The caller keeps the
-        // inventory overlay modal and consumes all other clicks/key presses.
+        // Modal handling keeps inventory clicks out of GameScene navigation.
         static bool InventoryCloseRequested(const Input& input)
         {
             State& s = Get();
             if (input.IsKeyPressed(SDL_SCANCODE_I) ||
-                input.IsKeyPressed(SDL_SCANCODE_ESCAPE)) return true;
+                input.IsKeyPressed(SDL_SCANCODE_ESCAPE))
+            {
+                s.inventoryVisible.store(false);
+                s.gearWheel.store(0);
+                return true;
+            }
 
             int newTab = s.inventoryTab;
             if (input.IsKeyPressed(SDL_SCANCODE_TAB) ||
@@ -143,29 +174,65 @@ namespace DreamBox
 
             if (input.WasPointPressed())
             {
-                const SDL_FPoint mouse = input.GetPointPosition();
-                if (SDL_PointInRectFloat(&mouse, &InventoryClose)) return true;
+                const SDL_FPoint click = input.GetPointPosition();
+                if (SDL_PointInRectFloat(&click, &InventoryClose))
+                {
+                    s.inventoryVisible.store(false);
+                    s.gearWheel.store(0);
+                    return true;
+                }
                 for (int i = 0; i < InventoryTabCount; ++i)
                 {
                     const SDL_FRect rect = InventoryTabRect(i);
-                    if (SDL_PointInRectFloat(&mouse, &rect))
+                    if (SDL_PointInRectFloat(&click, &rect))
                     {
                         s.inventoryTab = i;
                         s.inventoryPage = 0;
                         return false;
                     }
                 }
-                if (SDL_PointInRectFloat(&mouse, &InventoryPrev))
-                    s.inventoryPage = std::max(0, s.inventoryPage - 1);
-                else if (SDL_PointInRectFloat(&mouse, &InventoryNext))
-                    ++s.inventoryPage; // clamped by RenderInventory and PageCount
+                if (s.inventoryTab == EquipmentTab)
+                {
+                    const int maxScroll = GearMaxScroll(BackpackEquipment(s).size());
+                    if (SDL_PointInRectFloat(&click, &GearUp))
+                        --s.gearScroll;
+                    else if (SDL_PointInRectFloat(&click, &GearDown))
+                        ++s.gearScroll;
+                    else if (SDL_PointInRectFloat(&click, &GearTrack) && maxScroll > 0)
+                    {
+                        const float ratio = std::clamp((click.y - GearTrack.y) /
+                            GearTrack.h, 0.0f, 1.0f);
+                        s.gearScroll = static_cast<int>(ratio * maxScroll + 0.5f);
+                    }
+                    s.gearScroll = std::clamp(s.gearScroll, 0, maxScroll);
+                }
+                else
+                {
+                    if (SDL_PointInRectFloat(&click, &InventoryPrev))
+                        s.inventoryPage = std::max(0, s.inventoryPage - 1);
+                    else if (SDL_PointInRectFloat(&click, &InventoryNext))
+                        ++s.inventoryPage;
+                }
             }
-            if (input.IsKeyPressed(SDL_SCANCODE_PAGEUP))
-                s.inventoryPage = std::max(0, s.inventoryPage - 1);
-            if (input.IsKeyPressed(SDL_SCANCODE_PAGEDOWN))
-                ++s.inventoryPage;
-            const int maxPage = std::max(0, InventoryPages(s) - 1);
-            s.inventoryPage = std::min(s.inventoryPage, maxPage);
+
+            if (s.inventoryTab == EquipmentTab)
+            {
+                const int wheel = s.gearWheel.exchange(0);
+                s.gearScroll -= wheel; // wheel up is positive in SDL
+                if (input.IsKeyPressed(SDL_SCANCODE_PAGEUP)) s.gearScroll -= GearRows;
+                if (input.IsKeyPressed(SDL_SCANCODE_PAGEDOWN)) s.gearScroll += GearRows;
+                if (input.IsKeyPressed(SDL_SCANCODE_UP)) --s.gearScroll;
+                if (input.IsKeyPressed(SDL_SCANCODE_DOWN)) ++s.gearScroll;
+                ClampGearScroll(s, BackpackEquipment(s).size());
+            }
+            else
+            {
+                s.gearWheel.store(0);
+                if (input.IsKeyPressed(SDL_SCANCODE_PAGEUP))
+                    s.inventoryPage = std::max(0, s.inventoryPage - 1);
+                if (input.IsKeyPressed(SDL_SCANCODE_PAGEDOWN)) ++s.inventoryPage;
+                s.inventoryPage = std::clamp(s.inventoryPage, 0, InventoryPages(s) - 1);
+            }
             return false;
         }
 
@@ -272,6 +339,7 @@ namespace DreamBox
         {
             if (!renderer) return;
             State& s = Get();
+            s.inventoryVisible.store(true);
             BeginModal(renderer, InventoryPanel);
             DrawClose(renderer, InventoryClose);
             DrawLabel(13, "INVENTORY", 22.0f, 640, 145);
@@ -281,7 +349,7 @@ namespace DreamBox
             DrawLine(renderer, 335, 218, 945, 218);
 
             constexpr std::array<const char*, InventoryTabCount> names{{
-                "ALL", "ITEMS", "EQUIPMENT", "EQUIPPED", "MATERIALS", "SPELLS"
+                "ALL", "ITEMS", "EQUIPMENT", "MATERIALS", "SPELLS"
             }};
             for (int i = 0; i < InventoryTabCount; ++i)
             {
@@ -295,45 +363,27 @@ namespace DreamBox
                           10.0f, tab.x + tab.w * 0.5f, tab.y + 7);
             }
 
-            const bool equippedView = s.inventoryTab == EquippedTab;
-            const std::vector<InventoryEntry> visible = equippedView
-                ? std::vector<InventoryEntry>{} : InventoryEntries(s);
-            const std::size_t perPage = equippedView ? EquipmentLoadout::Slots.size() : 6;
-            const std::size_t entries = equippedView
-                ? EquipmentLoadout::Slots.size() : visible.size();
-            const std::size_t pages = std::max<std::size_t>(1,
-                (entries + perPage - 1) / perPage);
+            if (s.inventoryTab == EquipmentTab)
+            {
+                RenderUnifiedEquipment(renderer, s);
+                EndModal(renderer);
+                return;
+            }
+
+            const std::vector<InventoryEntry> visible = InventoryEntries(s);
+            const std::size_t entries = visible.size();
+            const std::size_t pages = std::max<std::size_t>(1, (entries + 5) / 6);
             const std::size_t page = std::min<std::size_t>(
                 static_cast<std::size_t>(std::max(0, s.inventoryPage)), pages - 1);
-            for (std::size_t slot = 0; slot < perPage; ++slot)
+            for (std::size_t slot = 0; slot < 6; ++slot)
             {
-                const std::size_t index = page * perPage + slot;
+                const std::size_t index = page * 6 + slot;
                 if (index >= entries) break;
                 const float x = slot % 2 == 0 ? 341.0f : 656.0f;
-                const float y = 283.0f + static_cast<float>(slot / 2) *
-                    (equippedView ? 71.0f : 99.0f);
-                const SDL_FRect cell{x, y, 282.0f, equippedView ? 65.0f : 89.0f};
+                const float y = 283.0f + static_cast<float>(slot / 2) * 99.0f;
+                const SDL_FRect cell{x, y, 282.0f, 89.0f};
                 Fill(renderer, cell, 44, 61, 82);
                 Outline(renderer, cell, 91, 119, 146);
-                if (equippedView)
-                {
-                    const EquipmentSlot gearSlot = EquipmentLoadout::Slots[index];
-                    const auto worn = s.loadout.Equipped(gearSlot);
-                    if (worn)
-                        DrawItemIcon(renderer, *worn, x + 11, y + 10, 45);
-                    else
-                    {
-                        Fill(renderer, {x+11, y+10, 45, 45}, 34, 47, 62);
-                        Outline(renderer, {x+11, y+10, 45, 45}, 73, 99, 126);
-                    }
-                    DrawLabel(64 + slot * 2,
-                              EquipmentLoadout::SlotName(gearSlot),
-                              11.0f, x + 179, y + 8);
-                    const ItemDefinition* def = worn ? ItemCatalog::Find(*worn) : nullptr;
-                    DrawLabel(65 + slot * 2, def ? std::string(def->name) : "EMPTY",
-                              13.0f, x + 179, y + 31);
-                    continue;
-                }
                 const InventoryEntry& item = visible[index];
                 if (item.currency)
                     DrawGoldIcon(renderer, x + 11, y + 19, 49);
@@ -341,8 +391,7 @@ namespace DreamBox
                     DrawSpellIcon(renderer, item.spellId, x + 11, y + 19, 49);
                 else
                     DrawItemIcon(renderer, item.item, x + 11, y + 19, 49);
-                DrawLabel(40 + slot * 2, item.name,
-                          13.0f, x + 179, y + 19);
+                DrawLabel(40 + slot * 2, item.name, 13.0f, x + 179, y + 19);
                 DrawLabel(41 + slot * 2,
                           item.spell ? "LEARNED" : "x" + std::to_string(item.count),
                           16.0f, x + 179, y + 47);
@@ -362,19 +411,100 @@ namespace DreamBox
             Outline(renderer, InventoryNext, 91, 117, 143);
             DrawLabel(33, "PREV", 12.0f, 384, 593);
             DrawLabel(34, "NEXT", 12.0f, 896, 593);
-            const std::string status = equippedView
-                ? std::to_string(s.loadout.FilledSlots()) + "/" +
-                  std::to_string(EquipmentLoadout::Slots.size()) + " GEAR SLOTS FILLED"
-                : std::to_string(s.model.Bag().SlotsUsed()) + "/" +
-                  std::to_string(s.model.Bag().Capacity()) + " BAG SLOTS";
             DrawLabel(36, "PAGE " + std::to_string(page + 1) + "/" +
-                      std::to_string(pages) + "  |  " + status,
+                      std::to_string(pages) + "  |  " +
+                      std::to_string(s.model.Bag().SlotsUsed()) + "/" +
+                      std::to_string(s.model.Bag().Capacity()) + " BAG SLOTS",
                       12.0f, 640, 594);
-            DrawLabel(37,
-                      equippedView ? "CLICK EQUIPPED GEAR: UNEQUIP  |  TAB: CATEGORY  |  I/ESC/X: CLOSE"
-                                   : "CLICK POTION: USE  |  CLICK GEAR: EQUIP  |  TAB: CATEGORY  |  I/ESC/X: CLOSE",
+            DrawLabel(37, "CLICK POTION: USE  |  CLICK GEAR: EQUIP  |  TAB: CATEGORY  |  I/ESC/X: CLOSE",
                       11.0f, 640, 628);
             EndModal(renderer);
+        }
+
+        static void RenderUnifiedEquipment(SDL_Renderer* renderer, State& s)
+        {
+            DrawLabel(24, "EQUIPPED LOADOUT", 12.0f, 482, 274);
+            DrawLabel(25, "BACKPACK GEAR", 12.0f, 797, 274);
+            // Eight fixed slots remain visible while the right side scrolls.
+            for (std::size_t i = 0; i < EquipmentLoadout::Slots.size(); ++i)
+            {
+                const SDL_FRect cell = LoadoutCell(i);
+                const auto slot = EquipmentLoadout::Slots[i];
+                const auto worn = s.loadout.Equipped(slot);
+                Fill(renderer, cell, 44, 61, 82);
+                Outline(renderer, cell, worn ? 173 : 86,
+                        worn ? 149 : 113, worn ? 96 : 139);
+                if (worn)
+                    DrawItemIcon(renderer, *worn, cell.x + 5, cell.y + 4, 26);
+                else
+                {
+                    Fill(renderer, {cell.x+5, cell.y+4, 26, 26}, 34, 47, 62);
+                    Outline(renderer, {cell.x+5, cell.y+4, 26, 26}, 73, 99, 126);
+                }
+                DrawLabel(64 + i * 2,
+                          EquipmentLoadout::SlotName(slot),
+                          10.0f, cell.x + 170, cell.y + 1);
+                const ItemDefinition* def = worn ? ItemCatalog::Find(*worn) : nullptr;
+                DrawLabel(65 + i * 2, def ? std::string(def->name) : "EMPTY",
+                          11.0f, cell.x + 170, cell.y + 17);
+            }
+
+            const auto gear = BackpackEquipment(s);
+            ClampGearScroll(s, gear.size());
+            for (int local = 0; local < GearRows; ++local)
+            {
+                const int index = s.gearScroll + local;
+                const SDL_FRect cell = GearCell(local);
+                Fill(renderer, cell, 38, 53, 73);
+                Outline(renderer, cell, 86, 113, 141);
+                if (index >= static_cast<int>(gear.size())) continue;
+                const InventoryEntry& item = gear[static_cast<std::size_t>(index)];
+                DrawItemIcon(renderer, item.item, cell.x + 7, cell.y + 6, 43);
+                DrawLabel(48 + static_cast<std::size_t>(local) * 2,
+                          item.name, 12.5f, cell.x + 177, cell.y + 9);
+                DrawLabel(49 + static_cast<std::size_t>(local) * 2,
+                          "x" + std::to_string(item.count) + "  |  CLICK TO EQUIP",
+                          10.5f, cell.x + 177, cell.y + 32);
+            }
+            if (gear.empty()) DrawLabel(35, "NO GEAR IN BACKPACK", 13.0f, 796, 416);
+
+            const int maxScroll = GearMaxScroll(gear.size());
+            Fill(renderer, GearUp, s.gearScroll > 0 ? 54 : 35,
+                 s.gearScroll > 0 ? 81 : 49, s.gearScroll > 0 ? 106 : 65);
+            Fill(renderer, GearDown, s.gearScroll < maxScroll ? 54 : 35,
+                 s.gearScroll < maxScroll ? 81 : 49,
+                 s.gearScroll < maxScroll ? 106 : 65);
+            Outline(renderer, GearUp, 93, 119, 148);
+            Outline(renderer, GearDown, 93, 119, 148);
+            DrawLabel(26, "UP", 10.5f, GearUp.x + GearUp.w/2, GearUp.y + 6);
+            DrawLabel(27, "DOWN", 10.5f, GearDown.x + GearDown.w/2, GearDown.y + 6);
+            DrawLabel(28,
+                gear.empty() ? "0 GEAR ITEMS" :
+                std::to_string(s.gearScroll + 1) + "-" +
+                std::to_string(std::min(static_cast<int>(gear.size()),
+                                        s.gearScroll + GearRows)) +
+                " OF " + std::to_string(gear.size()),
+                10.0f, 795, 567);
+            // Scrollbar track and thumb allow jumping through a large bag.
+            Fill(renderer, GearTrack, 35, 48, 65);
+            if (!gear.empty())
+            {
+                const float fraction = std::min(1.0f,
+                    static_cast<float>(GearRows) / static_cast<float>(gear.size()));
+                const float thumbH = std::max(22.0f, GearTrack.h * fraction);
+                const float start = maxScroll == 0 ? 0.0f :
+                    static_cast<float>(s.gearScroll) / maxScroll;
+                Fill(renderer,
+                     {GearTrack.x, GearTrack.y + start * (GearTrack.h - thumbH),
+                      GearTrack.w, thumbH}, 120, 156, 187);
+            }
+            DrawLabel(36, std::to_string(s.loadout.FilledSlots()) + "/" +
+                      std::to_string(EquipmentLoadout::Slots.size()) + " EQUIPPED  |  " +
+                      std::to_string(s.model.Bag().SlotsUsed()) + "/" +
+                      std::to_string(s.model.Bag().Capacity()) + " BAG SLOTS",
+                      12.0f, 640, 606);
+            DrawLabel(37, "CLICK LEFT TO UNEQUIP  |  RIGHT TO EQUIP  |  SCROLL / PGUP / PGDN  |  I/ESC/X: CLOSE",
+                      10.5f, 640, 629);
         }
 
         // For pickups/loot systems in a later phase: everyone writes to the
@@ -392,13 +522,29 @@ namespace DreamBox
         inline static constexpr SDL_FRect InventoryClose{921, 130, 34, 35};
         inline static constexpr SDL_FRect InventoryPrev{342, 588, 84, 30};
         inline static constexpr SDL_FRect InventoryNext{854, 588, 84, 30};
-        static constexpr int EquippedTab = 3;
-        static constexpr int SpellsTab = 5;
-        static constexpr int InventoryTabCount = 6;
+        inline static constexpr SDL_FRect GearUp{655, 557, 71, 25};
+        inline static constexpr SDL_FRect GearDown{856, 557, 74, 25};
+        inline static constexpr SDL_FRect GearTrack{934, 313, 9, 235};
+        static constexpr int EquipmentTab = 2;
+        static constexpr int SpellsTab = 4;
+        static constexpr int InventoryTabCount = 5;
+        static constexpr int GearRows = 4;
         static SDL_FRect InventoryTabRect(int i)
         {
-            // Six tabs fit inside the existing inventory panel (610px).
-            return {335.0f + i * 102.0f, 233.0f, 96.0f, 32.0f};
+            return {335.0f + i * 123.0f, 233.0f, 118.0f, 32.0f};
+        }
+        static SDL_FRect LoadoutCell(std::size_t index)
+        {
+            return {337.0f, 298.0f + 36.0f * static_cast<float>(index),
+                    292.0f, 33.0f};
+        }
+        static SDL_FRect GearCell(int local)
+        {
+            return {653.0f, 312.0f + 60.0f * local, 275.0f, 56.0f};
+        }
+        static int GearMaxScroll(std::size_t size)
+        {
+            return std::max(0, static_cast<int>(size) - GearRows);
         }
         struct InventoryEntry
         {
@@ -430,6 +576,10 @@ namespace DreamBox
             int gold = 0;
             int inventoryTab = 0;
             int inventoryPage = 0;
+            int gearScroll = 0;
+            std::atomic<int> gearWheel{0};
+            std::atomic<bool> inventoryVisible{false};
+            bool wheelWatchInstalled = false;
             std::string inventoryFeedback = "POTIONS: HEAL  |  SWORD: EQUIP";
             Spellbook book;
             EquipmentLoadout loadout;
@@ -446,14 +596,14 @@ namespace DreamBox
                 out.push_back({"GOLD COINS", s.gold, {}, {}, true, false});
             for (const auto& def : ItemCatalog::Entries)
             {
-                if (s.inventoryTab == EquippedTab || s.inventoryTab == SpellsTab)
+                if (s.inventoryTab == SpellsTab)
                     continue;
                 const int count = s.model.Bag().Count(def.id);
                 if (count <= 0) continue;
                 if (s.inventoryTab == 1 && def.category != ItemCategory::Consumables &&
                     def.category != ItemCategory::Utilities) continue;
                 if (s.inventoryTab == 2 && def.category != ItemCategory::Equipment) continue;
-                if (s.inventoryTab == 4 && def.category != ItemCategory::Materials) continue;
+                if (s.inventoryTab == 3 && def.category != ItemCategory::Materials) continue;
                 out.push_back({std::string(def.name), count, def.id, {}, false, false});
             }
             // Equipped items are shown only in EQUIPPED, not duplicated in
@@ -468,9 +618,49 @@ namespace DreamBox
         }
         static int InventoryPages(const State& s)
         {
-            if (s.inventoryTab == EquippedTab) return 1; // all eight fit
+            if (s.inventoryTab == EquipmentTab) return 1; // separate scroller
             const std::size_t count = InventoryEntries(s).size();
             return std::max(1, static_cast<int>((count + 5) / 6));
+        }
+
+        static std::vector<InventoryEntry> BackpackEquipment(const State& s)
+        {
+            // Reuse the same catalog ordering as normal inventory views.
+            // Equipped items have been transferred out of ItemBag, exactly once.
+            std::vector<InventoryEntry> items;
+            for (const auto& def : ItemCatalog::Entries)
+            {
+                if (def.category != ItemCategory::Equipment) continue;
+                const int count = s.model.Bag().Count(def.id);
+                if (count > 0)
+                    items.push_back({std::string(def.name), count,
+                                     def.id, {}, false, false});
+            }
+            return items;
+        }
+        static void ClampGearScroll(State& s, std::size_t count)
+        {
+            s.gearScroll = std::clamp(s.gearScroll, 0, GearMaxScroll(count));
+        }
+
+        // SDL_AddEventWatch is observational: the regular Input event stream
+        // receives these same events. Callback may run on a different thread;
+        // only atomic fields are accessed here.
+        static bool SDLCALL ObserveWheel(void*, SDL_Event* event)
+        {
+            if (!event || event->type != SDL_EVENT_MOUSE_WHEEL) return true;
+            State& s = Get();
+            if (!s.inventoryVisible.load()) return true;
+            const float x = event->wheel.mouse_x;
+            const float y = event->wheel.mouse_y;
+            if (x < 649.0f || x > 948.0f || y < 280.0f || y > 582.0f)
+                return true;
+            int direction = (event->wheel.y > 0.0f) ? 1 :
+                            (event->wheel.y < 0.0f) ? -1 : 0;
+            if (event->wheel.direction == SDL_MOUSEWHEEL_FLIPPED)
+                direction = -direction;
+            if (direction != 0) s.gearWheel.fetch_add(direction);
+            return true;
         }
 
         static SDL_FRect ShopRow(int i)
