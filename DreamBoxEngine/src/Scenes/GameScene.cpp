@@ -8,6 +8,7 @@
 #include "DreamBox/WorldItemPickupSystem.h"
 #include "DreamBox/PlayerVitals.h"
 #include "DreamBox/MeleeAttackController.h"
+#include "DreamBox/PlayerEquipmentRenderer.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -673,6 +674,15 @@ namespace DreamBox
         }
 
         const SDL_FRect sourceFrame = m_playerAnimator.GetSourceRect();
+        const SDL_FRect playerVisualBounds = m_player.GetBounds();
+        const int equipmentWalkFrame = sourceFrame.w > 0.0f
+            ? static_cast<int>(sourceFrame.x / sourceFrame.w) : 0;
+        const auto equipmentFacing = MeleeAttackController::CurrentFacing();
+        const auto& equippedGear = ShopInteractionUI::Loadout();
+
+        // Layer 1: equipment behind the player for appropriate facings.
+        PlayerEquipmentRenderer::RenderBehind(renderer, playerVisualBounds,
+            equippedGear, equipmentFacing, equipmentWalkFrame);
 
         if (m_playerTexture &&
             m_playerTexture->IsLoaded())
@@ -689,8 +699,13 @@ namespace DreamBox
         }
 
 
-        // Render the original code-drawn sword swing on top of the player.
-        // It shares the camera/gameplay coordinates used by player sprites.
+        // Layer 3: worn cap/vest and front-facing equipment. This reads the
+        // loadout every frame, so equipping in the inventory is immediate.
+        PlayerEquipmentRenderer::RenderFront(renderer, playerVisualBounds,
+            equippedGear, equipmentFacing, equipmentWalkFrame);
+
+        // Layer 4: retain the original sword swing effect on top of gear.
+        // The idle sword is hidden during a swing to prevent duplicate blades.
         if (ShopInteractionUI::Loadout().Equipped(EquipmentSlot::MainHand)
             == CatalogItemId::IronSword)
             MeleeAttackController::Render(renderer, m_player.GetBounds());

@@ -144,6 +144,7 @@ add_executable(
     include/DreamBox/ShopInventoryModel.h
     include/DreamBox/WorldItemPickupData.h
     include/DreamBox/MeleeAttackController.h
+    include/DreamBox/PlayerEquipmentRenderer.h
     include/DreamBox/WorldItemPickupSystem.h
     include/DreamBox/PlayerVitals.h
     include/DreamBox/ItemCatalog.h
@@ -754,4 +755,18 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15H_GearPickupTests.cpp")
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(Phase15HGearTests PRIVATE SDL3::SDL3)
     add_test(NAME Phase15HGearTests COMMAND Phase15HGearTests)
+endif()
+
+# ----------------------------------
+# Phase 15I.1: layered player equipment visuals
+# ----------------------------------
+# Tests are optional for checkouts that do not include this update yet.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15IEquipmentVisualTests.cpp")
+    add_executable(Phase15IEquipmentVisualTests
+        ../tests/Phase15IEquipmentVisualTests.cpp
+    )
+    target_include_directories(Phase15IEquipmentVisualTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(Phase15IEquipmentVisualTests PRIVATE SDL3::SDL3)
+    add_test(NAME Phase15IEquipmentVisualTests COMMAND Phase15IEquipmentVisualTests)
 endif()
