@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DreamBox/ItemCatalog.h"
+#include "DreamBox/Items/ItemCatalog.h"
 
 #include <algorithm>
 #include <cstddef>

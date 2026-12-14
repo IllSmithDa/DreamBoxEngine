@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DreamBox/ItemBag.h"
+#include "DreamBox/Items/ItemBag.h"
 
 #include <array>
 #include <algorithm>

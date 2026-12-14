@@ -1,9 +1,9 @@
-    #pragma once
+#pragma once
 
-#include "DreamBox/WorldItemPickupData.h"
+#include "DreamBox/Items/WorldItemPickupData.h"
 #include "DreamBox/Tilemap.h"
 #include "DreamBox/WorldObjectGameplayBridge.h"
-#include "DreamBox/ItemBag.h"
+#include "DreamBox/Items/ItemBag.h"
 
 #include <SDL3/SDL_rect.h>
 #include <SDL3/SDL_log.h>

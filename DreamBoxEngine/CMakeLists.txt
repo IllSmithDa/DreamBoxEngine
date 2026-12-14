@@ -141,17 +141,31 @@ add_executable(
     include/DreamBox/NpcDialogueController.h
     include/DreamBox/NpcApproachController.h
     include/DreamBox/NpcConversationModel.h
-    include/DreamBox/ShopInventoryModel.h
-    include/DreamBox/WorldItemPickupData.h
     include/DreamBox/MeleeAttackController.h
     include/DreamBox/PlayerEquipmentRenderer.h
-    include/DreamBox/WorldItemPickupSystem.h
     include/DreamBox/PlayerVitals.h
+    include/DreamBox/ShopInteractionUI.h
+
+    # ---------------------------------
+    # Items: canonical location
+    # ---------------------------------
+    include/DreamBox/Items/ItemCatalog.h
+    include/DreamBox/Items/ItemBag.h
+    include/DreamBox/Items/EquipmentLoadout.h
+    include/DreamBox/Items/Spellbook.h
+    include/DreamBox/Items/ShopInventoryModel.h
+    include/DreamBox/Items/WorldItemPickupData.h
+    include/DreamBox/Items/WorldItemPickupSystem.h
+
+    # Backward-compatible forwarding headers. Existing code and tests can
+    # continue including DreamBox/<Name>.h during incremental migration.
     include/DreamBox/ItemCatalog.h
     include/DreamBox/ItemBag.h
-    include/DreamBox/Spellbook.h
     include/DreamBox/EquipmentLoadout.h
-    include/DreamBox/ShopInteractionUI.h
+    include/DreamBox/Spellbook.h
+    include/DreamBox/ShopInventoryModel.h
+    include/DreamBox/WorldItemPickupData.h
+    include/DreamBox/WorldItemPickupSystem.h
     include/DreamBox/EditorCombinedHistory.h
     include/DreamBox/Text.h
     include/DreamBox/Button.h
@@ -769,4 +783,17 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15IEquipmentVisualTests.cpp
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(Phase15IEquipmentVisualTests PRIVATE SDL3::SDL3)
     add_test(NAME Phase15IEquipmentVisualTests COMMAND Phase15IEquipmentVisualTests)
+endif()
+
+# ----------------------------------
+# Maintenance: Items directory migration (after Phase 15I.1)
+# Tests canonical and compatibility header paths in the same compilation.
+# ----------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ItemModuleLayoutTests.cpp")
+    add_executable(ItemModuleLayoutTests
+        ../tests/ItemModuleLayoutTests.cpp
+    )
+    target_include_directories(ItemModuleLayoutTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME ItemModuleLayoutTests COMMAND ItemModuleLayoutTests)
 endif()
