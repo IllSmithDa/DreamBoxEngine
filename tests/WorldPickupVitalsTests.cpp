@@ -1,4 +1,4 @@
-#include "DreamBox/WorldItemPickupData.h"
+#include "DreamBox/Items/WorldItemPickupData.h"
 #include "DreamBox/PlayerVitals.h"
 #include <cassert>
 #include <iostream>
