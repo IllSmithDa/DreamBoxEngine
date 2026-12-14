@@ -3,10 +3,10 @@
 #include "DreamBox/Input.h"
 #include "DreamBox/Inventory.h"
 #include "DreamBox/Text.h"
-#include "DreamBox/ShopInventoryModel.h"
-#include "DreamBox/Spellbook.h"
-#include "DreamBox/EquipmentLoadout.h"
-#include "DreamBox/ItemCatalog.h"
+#include "DreamBox/Items/ShopInventoryModel.h"
+#include "DreamBox/Items/Spellbook.h"
+#include "DreamBox/Items/EquipmentLoadout.h"
+#include "DreamBox/Items/ItemCatalog.h"
 #include "DreamBox/PlayerVitals.h"
 
 #include <SDL3/SDL_blendmode.h>

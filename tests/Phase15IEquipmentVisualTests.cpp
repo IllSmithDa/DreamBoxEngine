@@ -1,4 +1,4 @@
-#include "DreamBox/PlayerEquipmentRenderer.h"
+#include "DreamBox/Items/PlayerEquipmentRenderer.h"
 
 #include <cassert>
 #include <cmath>

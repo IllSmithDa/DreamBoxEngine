@@ -5,7 +5,7 @@
 #include "DreamBox/NpcDialogueController.h"
 #include "DreamBox/ShopInteractionUI.h"
 #include "DreamBox/NpcApproachController.h"
-#include "DreamBox/WorldItemPickupSystem.h"
+#include "DreamBox/Items/WorldItemPickupSystem.h"
 #include "DreamBox/PlayerVitals.h"
 #include "DreamBox/MeleeAttackController.h"
 #include "DreamBox/PlayerEquipmentRenderer.h"

@@ -1,5 +1,5 @@
 #include "DreamBox/WorldObjectLayer.h"
-#include "DreamBox/WorldItemPickupData.h"
+#include "DreamBox/Items/WorldItemPickupData.h"
 #include <cassert>
 #include <filesystem>
 #include <iostream>

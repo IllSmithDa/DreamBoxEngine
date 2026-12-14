@@ -1,9 +1,9 @@
 #include "DreamBox/WorldObjectLayer.h"
 #include <SDL3/SDL_render.h>
 #include <SDL3/SDL_surface.h>
-#include "DreamBox/WorldItemPickupData.h"
-#include "DreamBox/EquipmentLoadout.h"
-#include "DreamBox/ItemBag.h"
+#include "DreamBox/Items/WorldItemPickupData.h"
+#include "DreamBox/Items/EquipmentLoadout.h"
+#include "DreamBox/Items/ItemBag.h"
 #include <array>
 #include <cstdlib>
 #include <iostream>
