@@ -2,7 +2,7 @@
 #include "DreamBox/Items/ItemBag.h"
 #include "DreamBox/Items/Spellbook.h"
 #include "DreamBox/Items/EquipmentLoadout.h"
-#include ".DreamBox/Items/ShopInventoryModel.h"
+#include ".DreamBox/ShopInventoryModel.h"
 
 #include <cassert>
 #include <vector>
