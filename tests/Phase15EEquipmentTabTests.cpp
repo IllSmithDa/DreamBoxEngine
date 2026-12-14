@@ -1,4 +1,4 @@
-#include "DreamBox/EquipmentLoadout.h"
+#include "DreamBox/Items/EquipmentLoadout.h"
 #include <cassert>
 #include <cstring>
 #include <iostream>

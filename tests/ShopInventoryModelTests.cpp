@@ -1,4 +1,4 @@
-#include "DreamBox/ShopInventoryModel.h"
+#include "DreamBox/Items/ShopInventoryModel.h"
 #include <cassert>
 
 int main()

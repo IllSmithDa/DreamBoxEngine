@@ -1,8 +1,8 @@
-#include "DreamBox/ItemCatalog.h"
-#include "DreamBox/ItemBag.h"
-#include "DreamBox/Spellbook.h"
-#include "DreamBox/EquipmentLoadout.h"
-#include "DreamBox/ShopInventoryModel.h"
+#include "DreamBox/Items/ItemCatalog.h"
+#include "DreamBox/Items/ItemBag.h"
+#include "DreamBox/Items/Spellbook.h"
+#include "DreamBox/Items/EquipmentLoadout.h"
+#include ".DreamBox/Items/ShopInventoryModelh"
 
 #include <cassert>
 #include <vector>

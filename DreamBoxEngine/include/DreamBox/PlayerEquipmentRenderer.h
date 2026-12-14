@@ -1,6 +1,6 @@
 #pragma once
 
-#include "DreamBox/EquipmentLoadout.h"
+#include "DreamBox/Items/EquipmentLoadout.h"
 #include "DreamBox/MeleeAttackController.h"
 
 #include <SDL3/SDL_rect.h>
