@@ -157,15 +157,6 @@ add_executable(
     include/DreamBox/Items/WorldItemPickupData.h
     include/DreamBox/Items/WorldItemPickupSystem.h
 
-    # Backward-compatible forwarding headers. Existing code and tests can
-    # continue including DreamBox/<Name>.h during incremental migration.
-    include/DreamBox/ItemCatalog.h
-    include/DreamBox/ItemBag.h
-    include/DreamBox/EquipmentLoadout.h
-    include/DreamBox/Spellbook.h
-    include/DreamBox/ShopInventoryModel.h
-    include/DreamBox/WorldItemPickupData.h
-    include/DreamBox/WorldItemPickupSystem.h
     include/DreamBox/EditorCombinedHistory.h
     include/DreamBox/Text.h
     include/DreamBox/Button.h
