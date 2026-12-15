@@ -1,0 +1,36 @@
+#pragma once
+
+#include <cstdint>
+
+namespace DreamBox
+{
+    // Persisted numeric IDs: never reorder existing entries.
+    // Firebolt remains a legacy alias for the working Fireball spell.
+    enum class SpellId : std::uint8_t
+    {
+        Fireball = 0,
+        Firebolt = Fireball,
+        HealingLight = 1,
+        IceShard = 2,
+        LightningBolt = 3,
+        Count = 4
+    };
+
+    // Element and delivery are independent axes. A new element can reuse an
+    // existing projectile/beam/area controller without inheriting fire logic.
+    enum class SpellElement : std::uint8_t
+    {
+        None, Fire, Frost, Lightning
+    };
+
+    enum class SpellForm : std::uint8_t
+    {
+        Projectile, Nova, Beam, GroundArea, Barrier, Self, Summon
+    };
+
+    // Declarative intent only; no enemy status logic is applied in Phase 16A.
+    enum class SpellStatus : std::uint8_t
+    {
+        None, Burning, Chilled, Shocked
+    };
+}

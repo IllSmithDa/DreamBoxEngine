@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "DreamBox/Items/ItemBag.h"
+#include "DreamBox/Spells/SpellRegistry.h"
 
 namespace DreamBox
 {
@@ -18,15 +19,15 @@ namespace DreamBox
         enum class Phase { Idle, Traveling, Exploding };
 
         static constexpr int MaxMana = 100;
-        static constexpr int ManaCost = 20;
+        static constexpr int ManaCost = SpellRegistry::Fireball().stats.manaCost;
         static constexpr int ManaPotionRestore = 45;
         static constexpr float ManaRegenPerSecond = 4.0f;
-        static constexpr float Speed = 360.0f;           // world units / second
-        static constexpr float MaxDistance = 320.0f;    // eight 40px tiles
-        static constexpr float ProjectileRadius = 8.0f;
-        static constexpr float BlastDuration = 0.42f;
-        static constexpr float MaxBlastRadius = 56.0f;
-        static constexpr float CooldownSeconds = 0.26f;
+        static constexpr float Speed = SpellRegistry::Fireball().stats.travelSpeed;
+        static constexpr float MaxDistance = SpellRegistry::Fireball().stats.maxRange;
+        static constexpr float ProjectileRadius = SpellRegistry::Fireball().stats.projectileRadius;
+        static constexpr float BlastDuration = SpellRegistry::Fireball().stats.blastDuration;
+        static constexpr float MaxBlastRadius = SpellRegistry::Fireball().stats.blastRadius;
+        static constexpr float CooldownSeconds = SpellRegistry::Fireball().stats.cooldownSeconds;
         static constexpr float MuzzleOffset = 26.0f;
 
         static FireballSpellController& Session()
@@ -70,7 +71,8 @@ namespace DreamBox
 
         bool Cast(Point playerCenter, Direction facing, bool learned)
         {
-            if (!learned || Active() || m_cooldown > 0.0f || m_mana < ManaCost)
+            if (!learned || !SpellRegistry::Fireball().castImplemented ||
+                Active() || m_cooldown > 0.0f || m_mana < ManaCost)
                 return false;
 
             m_direction = Unit(facing);

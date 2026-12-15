@@ -1,59 +1,51 @@
 #pragma once
 
+#include "DreamBox/Spells/SpellRegistry.h"
+
 #include <array>
 #include <cstddef>
-#include <string_view>
 
 namespace DreamBox
 {
-    // Learned abilities are not physical inventory items.
-    // Firebolt is retained as a source-compatible alias for older code.
-    enum class SpellId : unsigned char
-    {
-        Fireball = 0,
-        Firebolt = Fireball,
-        HealingLight = 1,
-        Count = 2
-    };
-
-    struct SpellDefinition
-    {
-        SpellId id;
-        std::string_view key;
-        std::string_view name;
-        std::string_view description;
-    };
-
+    // Tracks learned spells only. Supports/upgrades and hotkey bindings will
+    // be separate per-spell data in a later phase, not bag inventory stacks.
     class Spellbook final
     {
     public:
-        inline static constexpr std::array<SpellDefinition, 2> Catalog{{
-            {SpellId::Fireball, "fireball", "FIREBALL",
-                "F: launches fire, traveling eight tiles before a fiery blast"},
-            {SpellId::HealingLight, "healing_light", "HEALING LIGHT",
-                "A future healing spell"}
-        }};
+        // Preserve the public Catalog used by existing inventory/UI code.
+        inline static constexpr const auto& Catalog = SpellRegistry::Catalog;
 
         bool Learn(SpellId id)
         {
+            if (!SpellRegistry::Find(id)) return false;
             const auto n = static_cast<std::size_t>(id);
-            if (n >= Catalog.size() || m_learned[n]) return false;
+            if (m_learned[n]) return false;
             m_learned[n] = true;
             return true;
         }
+
         bool Knows(SpellId id) const
         {
-            const auto n = static_cast<std::size_t>(id);
-            return n < Catalog.size() && m_learned[n];
+            if (!SpellRegistry::Find(id)) return false;
+            return m_learned[static_cast<std::size_t>(id)];
         }
-        void Clear() { m_learned.fill(false); }
-        int LearnedCount() const
+
+        bool CanCast(SpellId id) const
+        {
+            const auto* def = SpellRegistry::Find(id);
+            return def && def->castImplemented && Knows(id);
+        }
+
+        void Clear() noexcept { m_learned.fill(false); }
+
+        int LearnedCount() const noexcept
         {
             int result = 0;
-            for (bool learned : m_learned) if (learned) ++result;
+            for (bool known : m_learned) if (known) ++result;
             return result;
         }
+
     private:
-        std::array<bool, 2> m_learned{};
+        std::array<bool, static_cast<std::size_t>(SpellId::Count)> m_learned{};
     };
 }

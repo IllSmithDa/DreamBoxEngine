@@ -144,6 +144,11 @@ add_executable(
     include/DreamBox/MeleeAttackController.h
     include/DreamBox/Combat/FireballSpellController.h
     include/DreamBox/Combat/FireballRenderer.h
+    # Phase 16A: elemental spell definitions, tags, and registry
+    include/DreamBox/Spells/SpellTypes.h
+    include/DreamBox/Spells/SpellTags.h
+    include/DreamBox/Spells/SpellDefinition.h
+    include/DreamBox/Spells/SpellRegistry.h
     include/DreamBox/PlayerEquipmentRenderer.h
     include/DreamBox/PlayerVitals.h
     include/DreamBox/ShopInteractionUI.h
@@ -819,4 +824,18 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15JFireballTests.cpp")
     target_include_directories(Phase15JFireballTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase15JFireballTests COMMAND Phase15JFireballTests)
+endif()
+
+# ----------------------------------
+# Phase 16A: elemental spell registry and old Fireball regression
+# No SDL/SDL_ttf required for this new test target.
+# ----------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase16ASpellRegistryTests.cpp")
+    add_executable(Phase16ASpellRegistryTests
+        ../tests/Phase16ASpellRegistryTests.cpp
+    )
+    target_include_directories(Phase16ASpellRegistryTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase16ASpellRegistryTests
+        COMMAND Phase16ASpellRegistryTests)
 endif()
