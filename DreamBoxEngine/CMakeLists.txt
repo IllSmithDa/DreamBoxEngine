@@ -157,6 +157,8 @@ add_executable(
     include/DreamBox/Items/WorldItemPickupData.h
     include/DreamBox/Items/WorldItemPickupSystem.h
 
+    # Backward-compatible forwarding headers. Existing code and tests can
+    # continue including DreamBox/<Name>.h during incremental migration.
     include/DreamBox/EditorCombinedHistory.h
     include/DreamBox/Text.h
     include/DreamBox/Button.h
@@ -787,4 +789,19 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/ItemModuleLayoutTests.cpp")
     target_include_directories(ItemModuleLayoutTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME ItemModuleLayoutTests COMMAND ItemModuleLayoutTests)
+endif()
+
+# ----------------------------------
+# Phase 15I.2: equipment walking and swing pose tests
+# ----------------------------------
+# Header-only render helpers; SDL3 is needed for the linked drawing calls.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15I2DirectionalEquipmentTests.cpp")
+    add_executable(Phase15I2DirectionalEquipmentTests
+        ../tests/Phase15I2DirectionalEquipmentTests.cpp
+    )
+    target_include_directories(Phase15I2DirectionalEquipmentTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(Phase15I2DirectionalEquipmentTests PRIVATE SDL3::SDL3)
+    add_test(NAME Phase15I2DirectionalEquipmentTests
+        COMMAND Phase15I2DirectionalEquipmentTests)
 endif()
