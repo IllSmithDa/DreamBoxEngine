@@ -69,10 +69,22 @@ namespace DreamBox
             return ProjectileRadius + (MaxBlastRadius - ProjectileRadius) * eased;
         }
 
+        // One MP/cooldown pool for the entire Magic category. Frost and
+        // lightning spend through this method; Mana Potions remain shared.
+        bool TrySpendMana(int cost, float cooldownSeconds)
+        {
+            if (cost < 0 || Active() || m_cooldown > 0.0f ||
+                m_mana < static_cast<float>(cost))
+                return false;
+            m_mana -= static_cast<float>(cost);
+            m_cooldown = std::max(0.0f, cooldownSeconds);
+            return true;
+        }
+
         bool Cast(Point playerCenter, Direction facing, bool learned)
         {
             if (!learned || !SpellRegistry::Fireball().castImplemented ||
-                Active() || m_cooldown > 0.0f || m_mana < ManaCost)
+                !TrySpendMana(ManaCost, CooldownSeconds))
                 return false;
 
             m_direction = Unit(facing);
@@ -81,8 +93,6 @@ namespace DreamBox
             m_traveled = 0.0f;
             m_blastElapsed = 0.0f;
             m_phase = Phase::Traveling;
-            m_cooldown = CooldownSeconds;
-            m_mana -= static_cast<float>(ManaCost);
             return true;
         }
 

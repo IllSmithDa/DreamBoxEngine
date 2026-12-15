@@ -34,23 +34,23 @@ namespace DreamBox
             },
             {
                 SpellId::IceShard, "ice_shard", "ICE SHARD",
-                "Planned: a frost projectile that will chill targets",
+                "Fast frost shard; briefly shatters at impact",
                 SpellElement::Frost, SpellForm::Projectile,
                 SpellTag::Projectile | SpellTag::Impact | SpellTag::Damage |
                     SpellTag::Elemental | SpellTag::ChillEligible,
                 SpellStatus::Chilled,
-                {15, 0.22f, 420.0f, 280.0f, 6.0f, 0.0f, 0.0f, 0.0f},
-                false
+                {15, 0.22f, 420.0f, 280.0f, 6.0f, 22.0f, 0.28f, 0.0f},
+                true
             },
             {
                 SpellId::LightningBolt, "lightning_bolt", "LIGHTNING BOLT",
-                "Planned: a fast bolt that could later chain between targets",
+                "Fast electric bolt with an impact spark",
                 SpellElement::Lightning, SpellForm::Projectile,
                 SpellTag::Projectile | SpellTag::Impact | SpellTag::Damage |
                     SpellTag::Elemental | SpellTag::ChainEligible,
                 SpellStatus::Shocked,
-                {24, 0.30f, 600.0f, 360.0f, 6.0f, 0.0f, 0.0f, 0.0f},
-                false
+                {24, 0.30f, 600.0f, 360.0f, 6.0f, 16.0f, 0.19f, 0.0f},
+                true
             }
         }};
 

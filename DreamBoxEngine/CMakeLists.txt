@@ -144,6 +144,11 @@ add_executable(
     include/DreamBox/MeleeAttackController.h
     include/DreamBox/Combat/FireballSpellController.h
     include/DreamBox/Combat/FireballRenderer.h
+    include/DreamBox/Combat/ElementalProjectileController.h
+    include/DreamBox/Combat/ElementalProjectileRenderer.h
+    include/DreamBox/Skills/SkillRegistry.h
+    include/DreamBox/Skills/SkillSelection.h
+    include/DreamBox/Skills/SkillMenu.h
     # Phase 16A: elemental spell definitions, tags, and registry
     include/DreamBox/Spells/SpellTypes.h
     include/DreamBox/Spells/SpellTags.h
@@ -838,4 +843,15 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase16ASpellRegistryTests.cpp")
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase16ASpellRegistryTests
         COMMAND Phase16ASpellRegistryTests)
+endif()
+
+# ----------------------------------
+# Phase 16B: selectable elemental casting and unified Skills menu model
+# ----------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase16BSkillCastingTests.cpp")
+    add_executable(Phase16BSkillCastingTests
+        ../tests/Phase16BSkillCastingTests.cpp)
+    target_include_directories(Phase16BSkillCastingTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase16BSkillCastingTests COMMAND Phase16BSkillCastingTests)
 endif()

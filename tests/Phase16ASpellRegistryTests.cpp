@@ -59,8 +59,8 @@ int main()
     const auto* ice  = SpellRegistry::Find(SpellId::IceShard);
     const auto* bolt = SpellRegistry::Find(SpellId::LightningBolt);
     Check(fire && fire->castImplemented, "Fireball remains playable");
-    Check(ice && !ice->castImplemented, "Ice Shard remains prototype-only");
-    Check(bolt && !bolt->castImplemented, "Lightning Bolt remains prototype-only");
+    Check(ice && ice->castImplemented, "Ice Shard is castable");
+    Check(bolt && bolt->castImplemented, "Lightning Bolt is castable");
     Check(ice->intendedStatus == SpellStatus::Chilled, "Frost intent");
     Check(bolt->intendedStatus == SpellStatus::Shocked, "Lightning intent");
     Check(SpellRegistry::CanUseSupport(SpellId::LightningBolt,
@@ -78,9 +78,9 @@ int main()
     Check(!book.Learn(SpellId::Fireball), "No duplicate learn");
     Check(book.Learn(SpellId::IceShard), "Can track learned prototype");
     Check(book.Knows(SpellId::IceShard), "Prototype recorded in spellbook");
-    Check(!book.CanCast(SpellId::IceShard), "Prototype cannot cast");
+    Check(book.CanCast(SpellId::IceShard), "Ice Shard can now cast");
     Check(book.Learn(SpellId::LightningBolt), "Can track second prototype");
-    Check(!book.CanCast(SpellId::LightningBolt), "Lightning not castable yet");
+    Check(book.CanCast(SpellId::LightningBolt), "Lightning can now cast");
     Check(!book.Learn(static_cast<SpellId>(99)), "Reject bad spell IDs");
     Check(book.LearnedCount() == 3, "Learned count across elements");
     book.Clear();
