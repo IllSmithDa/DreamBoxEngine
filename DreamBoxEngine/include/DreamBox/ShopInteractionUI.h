@@ -427,7 +427,7 @@ namespace DreamBox
                       std::to_string(s.model.Bag().SlotsUsed()) + "/" +
                       std::to_string(s.model.Bag().Capacity()) + " BAG SLOTS",
                       12.0f, 640, 594);
-            DrawLabel(37, "CLICK POTION: USE  |  M: MANA  |  H: HEALTH  |  F: FIREBALL (IN WORLD)  |  I/ESC/X: CLOSE",
+            DrawLabel(37, "CLICK POTION: USE  |  M/H: POTIONS  |  K: SKILLS MENU  |  I/ESC/X: CLOSE",
                       10.0f, 640, 628);
             EndModal(renderer);
         }
@@ -886,6 +886,22 @@ namespace DreamBox
             {
                 Fill(r, {x+17,y+17,18,26}, 240, 111, 51);
                 Fill(r, {x+22,y+9,9,25}, 254, 189, 76);
+            }
+            else if (spell == SpellId::IceShard)
+            {
+                // Cyan shard and crossing frost facets.
+                Fill(r, {x+22,y+8,8,36}, 92, 196, 234);
+                Fill(r, {x+18,y+16,16,19}, 147, 223, 252);
+                Fill(r, {x+12,y+23,28,6}, 208, 245, 255);
+                Fill(r, {x+23,y+11,4,29}, 239, 252, 255);
+            }
+            else if (spell == SpellId::LightningBolt)
+            {
+                // Yellow angled lightning symbol; no texture dependency.
+                Fill(r, {x+25,y+8,11,9}, 250, 221, 94);
+                Fill(r, {x+21,y+17,11,9}, 250, 221, 94);
+                Fill(r, {x+16,y+26,15,7}, 255, 243, 150);
+                Fill(r, {x+19,y+33,7,11}, 249, 189, 59);
             }
             else
             {
