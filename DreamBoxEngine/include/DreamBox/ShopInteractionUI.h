@@ -8,6 +8,7 @@
 #include "DreamBox/Items/EquipmentLoadout.h"
 #include "DreamBox/Items/ItemCatalog.h"
 #include "DreamBox/PlayerVitals.h"
+#include "DreamBox/Combat/FireballSpellController.h"
 
 #include <SDL3/SDL_blendmode.h>
 #include <SDL3/SDL_events.h>
@@ -82,6 +83,11 @@ namespace DreamBox
                 TryUseHealthPotion();
                 return;
             }
+            if (input.IsKeyPressed(SDL_SCANCODE_M))
+            {
+                TryUseManaPotion();
+                return;
+            }
             if (!input.WasPointPressed()) return;
             const SDL_FPoint click = input.GetPointPosition();
             if (s.inventoryTab == EquipmentTab)
@@ -136,6 +142,8 @@ namespace DreamBox
                 {
                     if (entry.item == CatalogItemId::HealthPotion)
                         TryUseHealthPotion();
+                    else if (entry.item == CatalogItemId::ManaPotion)
+                        TryUseManaPotion();
                     else if (const ItemDefinition* def = ItemCatalog::Find(entry.item);
                              def && def->action == ItemAction::Equip)
                     {
@@ -345,7 +353,10 @@ namespace DreamBox
             DrawLabel(13, "INVENTORY", 22.0f, 640, 145);
             DrawLabel(14, "HP " + std::to_string(PlayerVitals::Session().Health()) +
                       "/" + std::to_string(PlayerVitals::MaxHealth) +
-                      "  |  " + s.inventoryFeedback, 11.5f, 640, 183);
+                      "  |  MP " +
+                      std::to_string(FireballSpellController::Session().Mana()) +
+                      "/" + std::to_string(FireballSpellController::MaxMana) +
+                      "  |  " + s.inventoryFeedback, 10.0f, 640, 183);
             DrawLine(renderer, 335, 218, 945, 218);
 
             constexpr std::array<const char*, InventoryTabCount> names{{
@@ -416,8 +427,8 @@ namespace DreamBox
                       std::to_string(s.model.Bag().SlotsUsed()) + "/" +
                       std::to_string(s.model.Bag().Capacity()) + " BAG SLOTS",
                       12.0f, 640, 594);
-            DrawLabel(37, "CLICK POTION: USE  |  CLICK GEAR: EQUIP  |  TAB: CATEGORY  |  I/ESC/X: CLOSE",
-                      11.0f, 640, 628);
+            DrawLabel(37, "CLICK POTION: USE  |  M: MANA  |  H: HEALTH  |  F: FIREBALL (IN WORLD)  |  I/ESC/X: CLOSE",
+                      10.0f, 640, 628);
             EndModal(renderer);
         }
 
@@ -918,6 +929,20 @@ namespace DreamBox
                 s.inventoryFeedback = "RESTORED UP TO 35 HP";
             else
                 s.inventoryFeedback = "POTION COULD NOT BE USED";
+        }
+
+        static void TryUseManaPotion()
+        {
+            State& s = Get();
+            auto& mana = FireballSpellController::Session();
+            if (mana.Mana() >= FireballSpellController::MaxMana)
+                s.inventoryFeedback = "MANA IS ALREADY FULL";
+            else if (s.model.Bag().Count(CatalogItemId::ManaPotion) == 0)
+                s.inventoryFeedback = "NO MANA POTIONS OWNED";
+            else if (mana.UseManaPotion(s.model.Bag()))
+                s.inventoryFeedback = "RESTORED UP TO 45 MP";
+            else
+                s.inventoryFeedback = "MANA POTION COULD NOT BE USED";
         }
 
         static void BuySelected(Inventory& wallet)

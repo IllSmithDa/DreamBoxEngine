@@ -6,9 +6,15 @@
 
 namespace DreamBox
 {
-    // Spells are learned abilities, NOT stackable physical inventory items.
-    // This is a separate future-facing model; no spell effects are wired yet.
-    enum class SpellId : unsigned char { Firebolt, HealingLight, Count };
+    // Learned abilities are not physical inventory items.
+    // Firebolt is retained as a source-compatible alias for older code.
+    enum class SpellId : unsigned char
+    {
+        Fireball = 0,
+        Firebolt = Fireball,
+        HealingLight = 1,
+        Count = 2
+    };
 
     struct SpellDefinition
     {
@@ -22,8 +28,10 @@ namespace DreamBox
     {
     public:
         inline static constexpr std::array<SpellDefinition, 2> Catalog{{
-            {SpellId::Firebolt, "firebolt", "FIREBOLT", "Future ranged fire attack"},
-            {SpellId::HealingLight, "healing_light", "HEALING LIGHT", "Future healing ability"}
+            {SpellId::Fireball, "fireball", "FIREBALL",
+                "F: launches fire, traveling eight tiles before a fiery blast"},
+            {SpellId::HealingLight, "healing_light", "HEALING LIGHT",
+                "A future healing spell"}
         }};
 
         bool Learn(SpellId id)
@@ -41,9 +49,9 @@ namespace DreamBox
         void Clear() { m_learned.fill(false); }
         int LearnedCount() const
         {
-            int n = 0;
-            for (bool learned : m_learned) if (learned) ++n;
-            return n;
+            int result = 0;
+            for (bool learned : m_learned) if (learned) ++result;
+            return result;
         }
     private:
         std::array<bool, 2> m_learned{};

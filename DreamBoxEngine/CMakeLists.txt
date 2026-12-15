@@ -142,6 +142,8 @@ add_executable(
     include/DreamBox/NpcApproachController.h
     include/DreamBox/NpcConversationModel.h
     include/DreamBox/MeleeAttackController.h
+    include/DreamBox/Combat/FireballSpellController.h
+    include/DreamBox/Combat/FireballRenderer.h
     include/DreamBox/PlayerEquipmentRenderer.h
     include/DreamBox/PlayerVitals.h
     include/DreamBox/ShopInteractionUI.h
@@ -804,4 +806,17 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15I2DirectionalEquipmentTes
     target_link_libraries(Phase15I2DirectionalEquipmentTests PRIVATE SDL3::SDL3)
     add_test(NAME Phase15I2DirectionalEquipmentTests
         COMMAND Phase15I2DirectionalEquipmentTests)
+endif()
+
+# ----------------------------------
+# Phase 15J: fireball range, collision, blast, mana, learned spell tests
+# No SDL dependency: projectile simulation uses pure C++20.
+# ----------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase15JFireballTests.cpp")
+    add_executable(Phase15JFireballTests
+        ../tests/Phase15JFireballTests.cpp
+    )
+    target_include_directories(Phase15JFireballTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase15JFireballTests COMMAND Phase15JFireballTests)
 endif()

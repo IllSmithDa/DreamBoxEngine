@@ -9,6 +9,8 @@
 #include "DreamBox/PlayerVitals.h"
 #include "DreamBox/MeleeAttackController.h"
 #include "DreamBox/PlayerEquipmentRenderer.h"
+#include "DreamBox/Combat/FireballSpellController.h"
+#include "DreamBox/Combat/FireballRenderer.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -98,6 +100,10 @@ namespace DreamBox
         ShopInteractionUI::BeginSession(renderer, inventoryFontPath);
         PlayerVitals::Session().Reset();
         MeleeAttackController::BeginSession();
+        FireballSpellController::Session().Reset();
+        // First playable magic ability. Learned spells live in the Spellbook,
+        // never in the physical backpack, and appear under Inventory > Spells.
+        ShopInteractionUI::MutableSpells().Learn(SpellId::Fireball);
 
 
         std::string texturePath =
@@ -396,6 +402,56 @@ namespace DreamBox
             }
         }
 
+
+        // ----------------------------------
+        // Fireball: F casts in the last facing direction. Movement / melee
+        // remain independent. Impacts and range limit both trigger a blast.
+        // ----------------------------------
+        auto& fireball = FireballSpellController::Session();
+        fireball.Update(deltaTime,
+            [this](const FireballSpellController::Rect& candidate)
+            {
+                const SDL_FRect bounds{candidate.x, candidate.y,
+                                       candidate.w, candidate.h};
+                const float worldW = static_cast<float>(
+                    Tilemap::Columns * Tilemap::TileSize);
+                const float worldH = static_cast<float>(
+                    Tilemap::Rows * Tilemap::TileSize);
+                return bounds.x < 0.0f || bounds.y < 0.0f ||
+                    bounds.x + bounds.w > worldW ||
+                    bounds.y + bounds.h > worldH ||
+                    m_tilemap.CollidesWithWall(bounds) ||
+                    m_interactions.CollidesWithSolid(bounds) ||
+                    WorldObjectPhysics::CollidesWithSolid(bounds);
+            });
+
+        if (input.IsKeyPressed(SDL_SCANCODE_F))
+        {
+            const SDL_FRect player = m_player.GetBounds();
+            const FireballSpellController::Point center{
+                player.x + player.w * 0.5f,
+                player.y + player.h * 0.5f
+            };
+            FireballSpellController::Direction direction =
+                FireballSpellController::Direction::Down;
+            switch (MeleeAttackController::CurrentFacing())
+            {
+            case MeleeAttackController::Facing::Up:
+                direction = FireballSpellController::Direction::Up; break;
+            case MeleeAttackController::Facing::Left:
+                direction = FireballSpellController::Direction::Left; break;
+            case MeleeAttackController::Facing::Right:
+                direction = FireballSpellController::Direction::Right; break;
+            case MeleeAttackController::Facing::Down: default:
+                break;
+            }
+            if (fireball.Cast(center, direction,
+                    ShopInteractionUI::Spells().Knows(SpellId::Fireball)))
+            {
+                SDL_Log("Fireball cast: MP=%d/%d",
+                    fireball.Mana(), FireballSpellController::MaxMana);
+            }
+        }
 
         // ----------------------------------
         // Click-to-approach NPC conversation
@@ -709,6 +765,10 @@ namespace DreamBox
         if (ShopInteractionUI::Loadout().Equipped(EquipmentSlot::MainHand)
             == CatalogItemId::IronSword)
             MeleeAttackController::Render(renderer, m_player.GetBounds());
+
+        // Render the projectile and expanding blast on top of world sprites
+        // and player equipment, but underneath inventory/dialogue overlays.
+        FireballRenderer::Render(renderer, FireballSpellController::Session());
 
         if (m_showCollisionBounds)
         {
