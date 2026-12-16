@@ -1,184 +1,144 @@
 #pragma once
-
 #include <algorithm>
+#include <array>
 #include <cmath>
-
 #include "DreamBox/Items/ItemBag.h"
-#include "DreamBox/Spells/SpellRegistry.h"
+#include "DreamBox/Spells/SpellSupports.h"
 
 namespace DreamBox
 {
-    // Simulation and mana model: no SDL dependencies. The renderer is kept
-    // separate, so this class is straightforward to test without a window.
     class FireballSpellController final
     {
     public:
-        struct Point { float x = 0.0f; float y = 0.0f; };
-        struct Rect { float x = 0.0f; float y = 0.0f; float w = 0.0f; float h = 0.0f; };
-        enum class Direction { Down, Up, Left, Right };
-        enum class Phase { Idle, Traveling, Exploding };
+        struct Point {float x=0.0f,y=0.0f;};
+        struct Rect {float x=0.0f,y=0.0f,w=0.0f,h=0.0f;};
+        enum class Direction {Down,Up,Left,Right};
+        enum class Phase {Idle,Traveling,Exploding};
+        static constexpr int MaxMana=100;
+        static constexpr int ManaCost=SpellRegistry::Fireball().stats.manaCost;
+        static constexpr int ManaPotionRestore=45;
+        static constexpr float ManaRegenPerSecond=4.0f;
+        static constexpr float Speed=SpellRegistry::Fireball().stats.travelSpeed;
+        static constexpr float MaxDistance=SpellRegistry::Fireball().stats.maxRange;
+        static constexpr float ProjectileRadius=SpellRegistry::Fireball().stats.projectileRadius;
+        static constexpr float BlastDuration=SpellRegistry::Fireball().stats.blastDuration;
+        static constexpr float MaxBlastRadius=SpellRegistry::Fireball().stats.blastRadius;
+        static constexpr float CooldownSeconds=SpellRegistry::Fireball().stats.cooldownSeconds;
+        static constexpr float MuzzleOffset=26.0f;
+        static constexpr int MaxProjectiles=3;
 
-        static constexpr int MaxMana = 100;
-        static constexpr int ManaCost = SpellRegistry::Fireball().stats.manaCost;
-        static constexpr int ManaPotionRestore = 45;
-        static constexpr float ManaRegenPerSecond = 4.0f;
-        static constexpr float Speed = SpellRegistry::Fireball().stats.travelSpeed;
-        static constexpr float MaxDistance = SpellRegistry::Fireball().stats.maxRange;
-        static constexpr float ProjectileRadius = SpellRegistry::Fireball().stats.projectileRadius;
-        static constexpr float BlastDuration = SpellRegistry::Fireball().stats.blastDuration;
-        static constexpr float MaxBlastRadius = SpellRegistry::Fireball().stats.blastRadius;
-        static constexpr float CooldownSeconds = SpellRegistry::Fireball().stats.cooldownSeconds;
-        static constexpr float MuzzleOffset = 26.0f;
-
-        static FireballSpellController& Session()
-        {
-            static FireballSpellController state;
-            return state;
-        }
-
+        static FireballSpellController& Session(){static FireballSpellController s;return s;}
         void Reset()
         {
-            m_phase = Phase::Idle;
-            m_position = {};
-            m_direction = {};
-            m_traveled = 0.0f;
-            m_blastElapsed = 0.0f;
-            m_cooldown = 0.0f;
-            m_mana = static_cast<float>(MaxMana);
+            m_parts={};m_count=1;m_stats=SpellRegistry::Fireball().stats;
+            m_cooldown=0.0f;m_mana=static_cast<float>(MaxMana);
         }
-
-        int Mana() const
+        int Mana()const{return std::clamp(static_cast<int>(m_mana+0.001f),0,MaxMana);}
+        int ProjectileCount()const{return m_count;}
+        Phase CurrentPhase(int index=0)const{return Valid(index)?m_parts[index].phase:Phase::Idle;}
+        Point Position(int index=0)const{return Valid(index)?m_parts[index].pos:Point{};}
+        Point Heading(int index=0)const{return Valid(index)?m_parts[index].dir:Point{};}
+        float DistanceTraveled(int index=0)const{return Valid(index)?m_parts[index].traveled:0.0f;}
+        bool Active()const
         {
-            return std::clamp(static_cast<int>(m_mana + 0.001f), 0, MaxMana);
+            for(int i=0;i<m_count;++i)if(CurrentPhase(i)!=Phase::Idle)return true;
+            return false;
         }
-        Phase CurrentPhase() const { return m_phase; }
-        Point Position() const { return m_position; }
-        Point Heading() const { return m_direction; }
-        float DistanceTraveled() const { return m_traveled; }
-        bool Active() const { return m_phase != Phase::Idle; }
-        float Cooldown() const { return m_cooldown; }
-        float BlastProgress() const
+        float Cooldown()const{return m_cooldown;}
+        float BlastProgress(int index=0)const
         {
-            return std::clamp(m_blastElapsed / BlastDuration, 0.0f, 1.0f);
+            return Valid(index)&&m_stats.blastDuration>0.0f?
+                std::clamp(m_parts[index].elapsed/m_stats.blastDuration,0.0f,1.0f):0.0f;
         }
-        float BlastRadius() const
+        float BlastRadius(int index=0)const
         {
-            // Fast initial expansion with a softer finish.
-            const float p = BlastProgress();
-            const float eased = 1.0f - (1.0f - p) * (1.0f - p);
-            return ProjectileRadius + (MaxBlastRadius - ProjectileRadius) * eased;
+            const float p=BlastProgress(index);
+            return m_stats.projectileRadius+(m_stats.blastRadius-m_stats.projectileRadius)*
+                (1.0f-(1.0f-p)*(1.0f-p));
         }
-
-        // One MP/cooldown pool for the entire Magic category. Frost and
-        // lightning spend through this method; Mana Potions remain shared.
-        bool TrySpendMana(int cost, float cooldownSeconds)
+        bool TrySpendMana(int cost,float cooldownSeconds)
         {
-            if (cost < 0 || Active() || m_cooldown > 0.0f ||
-                m_mana < static_cast<float>(cost))
-                return false;
-            m_mana -= static_cast<float>(cost);
-            m_cooldown = std::max(0.0f, cooldownSeconds);
+            if(cost<0||Active()||m_cooldown>0.0f||m_mana<static_cast<float>(cost))return false;
+            m_mana-=static_cast<float>(cost);
+            m_cooldown=std::max(0.0f,cooldownSeconds);
             return true;
         }
-
-        bool Cast(Point playerCenter, Direction facing, bool learned)
+        bool Cast(Point center,Direction facing,bool learned)
         {
-            if (!learned || !SpellRegistry::Fireball().castImplemented ||
-                !TrySpendMana(ManaCost, CooldownSeconds))
-                return false;
-
-            m_direction = Unit(facing);
-            m_position = {playerCenter.x + m_direction.x * MuzzleOffset,
-                          playerCenter.y + m_direction.y * MuzzleOffset};
-            m_traveled = 0.0f;
-            m_blastElapsed = 0.0f;
-            m_phase = Phase::Traveling;
+            return Cast(center,facing,learned,{SpellRegistry::Fireball().stats,1,0.0f});
+        }
+        bool Cast(Point center,Direction facing,bool learned,const ResolvedSpell& resolved)
+        {
+            if(!learned||!SpellRegistry::Fireball().castImplemented||
+                !TrySpendMana(resolved.stats.manaCost,resolved.stats.cooldownSeconds))return false;
+            m_stats=resolved.stats;
+            m_count=std::clamp(resolved.projectileCount,1,MaxProjectiles);
+            m_parts={};
+            const auto unit=Unit(facing);
+            for(int i=0;i<m_count;++i)
+            {
+                const float angle=m_count==1?0.0f:
+                    (static_cast<float>(i)-(static_cast<float>(m_count)-1)*0.5f)*resolved.spreadRadians;
+                const float c=std::cos(angle),s=std::sin(angle);
+                auto& p=m_parts[i];p.dir={unit.x*c-unit.y*s,unit.x*s+unit.y*c};
+                p.pos={center.x+p.dir.x*MuzzleOffset,center.y+p.dir.y*MuzzleOffset};
+                p.phase=Phase::Traveling;
+            }
             return true;
         }
-
-        // The collision predicate receives the projectile's world-space AABB.
-        // At most 5px is advanced per collision check to prevent tunneling
-        // through thin walls when a frame takes longer than usual.
-        template <typename Blocked>
-        void Update(float deltaTime, Blocked&& blocked)
+        template<class Blocked>void Update(float deltaTime,Blocked&& blocked)
         {
-            if (!(deltaTime > 0.0f)) return;
-            const float dt = std::min(deltaTime, 0.20f);
-            m_cooldown = std::max(0.0f, m_cooldown - dt);
-            m_mana = std::min(static_cast<float>(MaxMana),
-                m_mana + dt * ManaRegenPerSecond);
-
-            if (m_phase == Phase::Exploding)
+            if(!(deltaTime>0.0f))return;
+            const float dt=std::min(deltaTime,0.20f);
+            m_cooldown=std::max(0.0f,m_cooldown-dt);
+            m_mana=std::min(static_cast<float>(MaxMana),m_mana+dt*ManaRegenPerSecond);
+            for(int i=0;i<m_count;++i)
             {
-                m_blastElapsed += dt;
-                if (m_blastElapsed >= BlastDuration)
+                auto& p=m_parts[i];
+                if(p.phase==Phase::Exploding)
                 {
-                    m_phase = Phase::Idle;
-                    m_blastElapsed = 0.0f;
+                    p.elapsed+=dt;
+                    if(p.elapsed>=m_stats.blastDuration){p.phase=Phase::Idle;p.elapsed=0.0f;}
+                    continue;
                 }
-                return;
-            }
-            if (m_phase != Phase::Traveling) return;
-
-            float remainder = std::min(Speed * dt, MaxDistance - m_traveled);
-            // The emitter is already beside the player and should not be
-            // rejected merely because the player sprite touches a wall.
-            while (remainder > 0.00001f)
-            {
-                const float step = std::min(remainder, 5.0f);
-                const Point next{m_position.x + m_direction.x * step,
-                                 m_position.y + m_direction.y * step};
-                const Rect candidate{next.x - ProjectileRadius,
-                                     next.y - ProjectileRadius,
-                                     ProjectileRadius * 2.0f,
-                                     ProjectileRadius * 2.0f};
-                if (blocked(candidate))
+                if(p.phase!=Phase::Traveling)continue;
+                float remaining=std::min(m_stats.travelSpeed*dt,m_stats.maxRange-p.traveled);
+                while(remaining>0.00001f)
                 {
-                    BeginBlast();
-                    return;
+                    const float step=std::min(5.0f,remaining);
+                    const Point next{p.pos.x+p.dir.x*step,p.pos.y+p.dir.y*step};
+                    const float radius=m_stats.projectileRadius;
+                    const Rect hit{next.x-radius,next.y-radius,2.0f*radius,2.0f*radius};
+                    if(blocked(hit)){p.phase=Phase::Exploding;p.elapsed=0.0f;break;}
+                    p.pos=next;p.traveled+=step;remaining-=step;
                 }
-                m_position = next;
-                m_traveled += step;
-                remainder -= step;
+                if(p.phase==Phase::Traveling && p.traveled>=m_stats.maxRange-0.0001f)
+                {p.phase=Phase::Exploding;p.elapsed=0.0f;}
             }
-            if (m_traveled >= MaxDistance - 0.0001f)
-                BeginBlast();
         }
-
         bool UseManaPotion(ItemBag& bag)
         {
-            if (m_mana >= static_cast<float>(MaxMana) - 0.0001f ||
-                !bag.Remove(CatalogItemId::ManaPotion, 1))
-                return false;
-            m_mana = std::min(static_cast<float>(MaxMana),
-                m_mana + ManaPotionRestore);
+            if(m_mana>=static_cast<float>(MaxMana)-0.0001f||
+                !bag.Remove(CatalogItemId::ManaPotion,1))return false;
+            m_mana=std::min(static_cast<float>(MaxMana),m_mana+ManaPotionRestore);
             return true;
         }
-
     private:
-        Phase m_phase = Phase::Idle;
-        Point m_position{};
-        Point m_direction{};
-        float m_traveled = 0.0f;
-        float m_blastElapsed = 0.0f;
-        float m_cooldown = 0.0f;
-        float m_mana = static_cast<float>(MaxMana);
-
-        void BeginBlast()
+        struct Part {Phase phase=Phase::Idle;Point pos{},dir{};float traveled=0.0f,elapsed=0.0f;};
+        std::array<Part,MaxProjectiles> m_parts{};
+        int m_count=1;
+        SpellStats m_stats=SpellRegistry::Fireball().stats;
+        float m_cooldown=0.0f,m_mana=static_cast<float>(MaxMana);
+        bool Valid(int i)const{return i>=0&&i<m_count;}
+        static Point Unit(Direction d)
         {
-            m_phase = Phase::Exploding;
-            m_blastElapsed = 0.0f;
-        }
-        static Point Unit(Direction facing)
-        {
-            switch (facing)
+            switch(d)
             {
-            case Direction::Down: return {0.0f, 1.0f};
-            case Direction::Up: return {0.0f, -1.0f};
-            case Direction::Left: return {-1.0f, 0.0f};
-            case Direction::Right: return {1.0f, 0.0f};
+            case Direction::Up:return {0,-1};
+            case Direction::Left:return {-1,0};
+            case Direction::Right:return {1,0};
+            case Direction::Down:default:return {0,1};
             }
-            return {0.0f, 1.0f};
         }
     };
 }

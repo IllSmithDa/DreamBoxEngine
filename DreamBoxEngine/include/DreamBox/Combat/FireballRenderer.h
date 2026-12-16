@@ -20,10 +20,13 @@ namespace DreamBox
             SDL_GetRenderDrawBlendMode(renderer, &previous);
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
-            const auto p = spell.Position();
-            if (spell.CurrentPhase() == FireballSpellController::Phase::Traveling)
+            for (int projectile = 0; projectile < spell.ProjectileCount(); ++projectile)
             {
-                const auto heading = spell.Heading();
+            if (spell.CurrentPhase(projectile) == FireballSpellController::Phase::Idle) continue;
+            const auto p = spell.Position(projectile);
+            if (spell.CurrentPhase(projectile) == FireballSpellController::Phase::Traveling)
+            {
+                const auto heading = spell.Heading(projectile);
                 // The three-square tail lags behind the traveling projectile.
                 for (int i = 3; i >= 1; --i)
                 {
@@ -43,8 +46,8 @@ namespace DreamBox
             }
             else
             {
-                const float progress = spell.BlastProgress();
-                const float radius = spell.BlastRadius();
+                const float progress = spell.BlastProgress(projectile);
+                const float radius = spell.BlastRadius(projectile);
                 const float fade = std::clamp((1.0f - progress) * 1.6f, 0.0f, 1.0f);
                 const Uint8 outerAlpha = static_cast<Uint8>(fade * 145.0f);
                 const Uint8 innerAlpha = static_cast<Uint8>(fade * 225.0f);
@@ -68,6 +71,7 @@ namespace DreamBox
                     Fill(renderer, {bx - 2.0f, by - 2.0f, 4.0f, 4.0f},
                          255, 192, 68, outerAlpha);
                 }
+            }
             }
             SDL_SetRenderDrawBlendMode(renderer, previous);
         }

@@ -5,6 +5,7 @@
 #include "DreamBox/Skills/SkillRegistry.h"
 #include "DreamBox/Skills/SkillSelection.h"
 #include "DreamBox/Spells/SpellConceptCatalog.h"
+#include "DreamBox/Spells/SpellSupports.h"
 
 #include <SDL3/SDL_blendmode.h>
 #include <SDL3/SDL_rect.h>
@@ -35,6 +36,9 @@ namespace DreamBox
             s.category = SkillCategory::Magic;
             s.element = SpellElement::Fire;
             s.row = 0;
+            s.supportsView = false;
+            s.supportRow = 0;
+            SpellSupportLoadout::Session().Reset();
             for (auto& label : s.labels) label = {};
         }
 
@@ -47,6 +51,8 @@ namespace DreamBox
             s.waitForKRelease = true;
             s.category = SkillCategory::Magic;
             s.row = 0;
+            s.supportsView = false;
+            s.supportRow = 0;
             // Initial Magic tab follows the currently assigned playable spell.
             if (const auto* def = SpellRegistry::Find(
                     SkillSelection::Session().SelectedMagic()))
@@ -70,6 +76,13 @@ namespace DreamBox
                 return;
             }
 
+            if (s.category == SkillCategory::Magic &&
+                input.IsKeyPressed(SDL_SCANCODE_S))
+            {
+                ToggleSupportView(s);
+                return;
+            }
+
             if (input.IsKeyPressed(SDL_SCANCODE_TAB) ||
                 input.IsKeyPressed(SDL_SCANCODE_RIGHT))
                 SetCategory(s, (static_cast<int>(s.category) + 1) % 3);
@@ -87,6 +100,18 @@ namespace DreamBox
             const int count = s.category == SkillCategory::Magic
                 ? SpellConceptCatalog::TiersPerElement
                 : SkillRegistry::Count(s.category);
+            if (s.supportsView && s.category == SkillCategory::Magic)
+            {
+                if (input.IsKeyPressed(SDL_SCANCODE_UP))
+                    s.supportRow = (s.supportRow+2)%3;
+                if (input.IsKeyPressed(SDL_SCANCODE_DOWN))
+                    s.supportRow = (s.supportRow+1)%3;
+                if (input.IsKeyPressed(SDL_SCANCODE_RETURN) ||
+                    input.IsKeyPressed(SDL_SCANCODE_KP_ENTER))
+                    ToggleChosenSupport(s,book);
+            }
+            else
+            {
             if (count > 0)
             {
                 if (input.IsKeyPressed(SDL_SCANCODE_UP))
@@ -97,6 +122,8 @@ namespace DreamBox
             if (input.IsKeyPressed(SDL_SCANCODE_RETURN) ||
                 input.IsKeyPressed(SDL_SCANCODE_KP_ENTER))
                 Activate(s, book);
+
+            }
 
             if (!input.WasPointPressed()) return;
             const SDL_FPoint p = input.GetPointPosition();
@@ -126,16 +153,38 @@ namespace DreamBox
                         return;
                     }
                 }
-                if (SDL_PointInRectFloat(&p,&PreviousPage))
+                if (!s.supportsView && SDL_PointInRectFloat(&p,&PreviousPage))
                 {
                     s.row = 0;
                     return;
                 }
-                if (SDL_PointInRectFloat(&p,&NextPage))
+                if (!s.supportsView && SDL_PointInRectFloat(&p,&NextPage))
                 {
                     s.row = 5;
                     return;
                 }
+            }
+            if (s.category == SkillCategory::Magic &&
+                SDL_PointInRectFloat(&p, &SupportButton))
+            {
+                ToggleSupportView(s);
+                return;
+            }
+            if (s.category == SkillCategory::Magic && s.supportsView)
+            {
+                for (int i=0;i<3;++i)
+                {
+                    const SDL_FRect r = SupportRowRect(i);
+                    if (SDL_PointInRectFloat(&p,&r))
+                    {
+                        s.supportRow=i;
+                        ToggleChosenSupport(s,book);
+                        return;
+                    }
+                }
+                // While supports are open, do not interpret clicks in the
+                // concept list as support choices.
+                return;
             }
             const int first = s.category == SkillCategory::Magic
                 ? PageStart(s.row) : 0;
@@ -188,9 +237,9 @@ namespace DreamBox
             else
                 DrawOther(renderer,s);
 
-            Label(33,"K / ESC: CLOSE   TAB: CATEGORY   1/2/3: ELEMENT   UP/DOWN: BROWSE",
+            Label(33,"K / ESC: CLOSE   TAB: CATEGORY   1/2/3: ELEMENT   S: SUPPORTS",
                   10.3f,512,481);
-            Label(34,"ENTER: EQUIP PLAYABLE   F: CAST   SPACE: SWORD   I: INVENTORY",
+            Label(34,"UP/DOWN: BROWSE   ENTER: EQUIP/TOGGLE   F: CAST   SPACE: SWORD",
                   10.3f,512,506);
             SDL_SetRenderDrawBlendMode(renderer,oldBlend);
         }
@@ -200,8 +249,11 @@ namespace DreamBox
             if (!renderer || Get().open) return;
             const auto* def=SpellRegistry::Find(
                 SkillSelection::Session().SelectedMagic());
+            const auto selected=SkillSelection::Session().SelectedMagic();
+            const auto config=SpellSupportLoadout::Session().Resolve(selected);
             Label(35,std::string("F: ") +
-                  (def?std::string(def->name):"SPELL") + "    K: SKILLS",
+                  (def?std::string(def->name):"SPELL") + "  ["+
+                  std::to_string(config.stats.manaCost)+" MP]    K: SKILLS",
                   11.0f,512.0f,13.0f);
         }
 
@@ -221,6 +273,8 @@ namespace DreamBox
             SkillCategory category = SkillCategory::Magic;
             SpellElement element = SpellElement::Fire;
             int row = 0;
+            bool supportsView = false;
+            int supportRow = 0;
             std::array<LabelEntry,48> labels{};
         };
         static State& Get() { static State s; return s; }
@@ -230,6 +284,9 @@ namespace DreamBox
         inline static constexpr SDL_FRect CloseButton{865,51,32,30};
         inline static constexpr SDL_FRect PreviousPage{146,429,156,27};
         inline static constexpr SDL_FRect NextPage{399,429,156,27};
+        inline static constexpr SDL_FRect SupportButton{628,425,221,30};
+        static constexpr SDL_FRect SupportRowRect(int row)
+        {return {607.0f,247.0f+static_cast<float>(row)*49.0f,264.0f,44.0f};}
         static constexpr SDL_FRect TabRect(int tab)
         { return {128.0f + tab*254.0f,118.0f,242.0f,36.0f}; }
         static constexpr SDL_FRect ElementTabRect(int tab)
@@ -247,12 +304,33 @@ namespace DreamBox
             if (tab < 0 || tab >= SpellConceptCatalog::ElementCount) return;
             s.element = SpellConceptCatalog::Elements[tab];
             s.row = 0;
+            s.supportRow = 0;
         }
         static void SetCategory(State& s,int tab)
         {
             if (tab < 0 || tab > 2) return;
             s.category=static_cast<SkillCategory>(tab);
             s.row=0;
+            s.supportsView = false;
+        }
+        static void ToggleSupportView(State& s)
+        {
+            if (s.category != SkillCategory::Magic) return;
+            s.supportsView = !s.supportsView;
+            s.supportRow = 0;
+            if (s.supportsView) s.row=0; // supports operate on tier-1 playable spell
+        }
+        static SpellId ElementStarter(SpellElement e)
+        {
+            const auto* entry=SpellConceptCatalog::At(e,0);
+            return entry ? entry->playableId : SpellId::Count;
+        }
+        static void ToggleChosenSupport(const State& s,const Spellbook& book)
+        {
+            const SpellId id=ElementStarter(s.element);
+            if (!book.CanCast(id))return;
+            SpellSupportLoadout::Session().Toggle(
+                id,static_cast<SpellSupportId>(s.supportRow));
         }
         static void Activate(const State& s,const Spellbook& book)
         {
@@ -314,6 +392,11 @@ namespace DreamBox
 
             Fill(renderer,{588,164,305,296},29,43,61);
             Border(renderer,{588,164,305,296},67,96,124);
+            if (s.supportsView)
+            {
+                DrawSupports(renderer,s,book);
+                return;
+            }
             const auto* c=SpellConceptCatalog::At(s.element,s.row);
             if (!c) return;
             Label(22,std::string(c->name),17.0f,740,182);
@@ -342,9 +425,46 @@ namespace DreamBox
             Label(30,"MANA: "+std::to_string(c->manaCost)+" MP",
                   12,740,387);
             Label(31,std::string(c->signature),10.3f,740,412);
-            Label(32,c->playableId!=SpellId::Count?
-                  "Enter / click: equip to F":
-                  "Design preview - cannot cast yet",10.0f,740,440);
+            // Supports are edited for the starter skill in each school.
+            Fill(renderer,SupportButton,44,72,100);
+            Border(renderer,SupportButton,98,151,192);
+            const auto id=ElementStarter(s.element);
+            const int used=SpellSupportLoadout::Session().UsedSlots(id);
+            Label(32,"S: SUPPORTS ["+std::to_string(used)+" / 2]",
+                  11.2f,739,432);
+        }
+
+        static void DrawSupports(SDL_Renderer* renderer,const State& s,
+                                 const Spellbook& book)
+        {
+            const SpellId id=ElementStarter(s.element);
+            const auto* spell=SpellRegistry::Find(id);
+            const auto& loadout=SpellSupportLoadout::Session();
+            const auto resolved=loadout.Resolve(id);
+            Label(22,"SPELL SUPPORTS",17,740,182);
+            Label(23,spell?std::string(spell->name):"NONE",12.5f,740,209);
+            Label(24,"SLOTS "+std::to_string(loadout.UsedSlots(id))+" / 2   MP: "+
+                std::to_string(resolved.stats.manaCost),11,740,227);
+            for(int i=0;i<3;++i)
+            {
+                const auto& support=SpellSupportRegistry::Catalog[i];
+                const bool compatible=book.CanCast(id)&&
+                    SpellSupportRegistry::Compatible(id,support.id);
+                const bool equipped=loadout.Equipped(id,support.id);
+                const SDL_FRect r=SupportRowRect(i);
+                Fill(renderer,r,s.supportRow==i?55:31,
+                     s.supportRow==i?85:49,s.supportRow==i?115:69);
+                Border(renderer,r,equipped?111:70,equipped?207:104,
+                       equipped?169:131);
+                Label(36+i*2,std::string(support.name)+
+                    (equipped?" [ON]":compatible?" [OFF]":" [N/A]"),
+                    10.6f,739,r.y+4);
+                Label(37+i*2,std::string(support.description),9.4f,739,r.y+23);
+            }
+            Label(42,"Enter / click: toggle selected support",10.2f,740,400);
+            Fill(renderer,SupportButton,44,72,100);
+            Border(renderer,SupportButton,98,151,192);
+            Label(32,"S: BACK TO SPELL",11.2f,739,432);
         }
 
         static void DrawOther(SDL_Renderer* renderer,const State& s)

@@ -19,11 +19,14 @@ namespace DreamBox
             SDL_GetRenderDrawBlendMode(renderer, &oldBlend);
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
 
-            const auto pos = spell.Position();
-            const auto direction = spell.Heading();
+            for (int projectile=0;projectile<spell.ProjectileCount();++projectile)
+            {
+            if (spell.CurrentPhase(projectile)==ElementalProjectileController::Phase::Idle) continue;
+            const auto pos = spell.Position(projectile);
+            const auto direction = spell.Heading(projectile);
             const bool frost = spell.CurrentSpell() == SpellId::IceShard;
-            const float p = spell.ImpactProgress();
-            if (spell.CurrentPhase() == ElementalProjectileController::Phase::Traveling)
+            const float p = spell.ImpactProgress(projectile);
+            if (spell.CurrentPhase(projectile) == ElementalProjectileController::Phase::Traveling)
             {
                 if (frost)
                 {
@@ -60,7 +63,7 @@ namespace DreamBox
             else
             {
                 // Brief non-damaging impact pulse. Area damage comes later.
-                const float radius = frost ? 22.0f : 16.0f;
+                const float radius = spell.ImpactRadius();
                 const float r = 4.0f + radius*p;
                 const Uint8 alpha = static_cast<Uint8>((1.0f-p)*220.0f);
                 for (int i = 0; i < 8; ++i)
@@ -75,6 +78,7 @@ namespace DreamBox
                 }
                 Rect(renderer,pos.x-2.0f,pos.y-2.0f,4,4,
                      frost?215:255,frost?247:242,frost?255:158,alpha);
+            }
             }
             SDL_SetRenderDrawBlendMode(renderer, oldBlend);
         }

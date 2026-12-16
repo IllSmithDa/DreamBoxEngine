@@ -11,6 +11,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+# Register the add_test(...) targets below with CTest.
+enable_testing()
+
 # Put executables and dynamic libraries in the same location.
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
 set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin")
@@ -154,6 +157,10 @@ add_executable(
     include/DreamBox/Spells/SpellTags.h
     include/DreamBox/Spells/SpellDefinition.h
     include/DreamBox/Spells/SpellRegistry.h
+    # Phase 16C: 30 tiered elemental spell concepts
+    include/DreamBox/Spells/SpellConceptCatalog.h
+    # Phase 16D: spell-support definitions and loadout
+    include/DreamBox/Spells/SpellSupports.h
     include/DreamBox/PlayerEquipmentRenderer.h
     include/DreamBox/PlayerVitals.h
     include/DreamBox/ShopInteractionUI.h
@@ -854,4 +861,32 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase16BSkillCastingTests.cpp")
     target_include_directories(Phase16BSkillCastingTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase16BSkillCastingTests COMMAND Phase16BSkillCastingTests)
+endif()
+
+
+# ----------------------------------
+# Phase 16C: 30 elemental spell concepts (Fire, Frost, Lightning)
+# Catalog and selection tests use C++20 only; SDL is not required.
+# ----------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase16CSpellConceptTests.cpp")
+    add_executable(Phase16CSpellConceptTests
+        ../tests/Phase16CSpellConceptTests.cpp
+    )
+    target_include_directories(Phase16CSpellConceptTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase16CSpellConceptTests COMMAND Phase16CSpellConceptTests)
+endif()
+
+# ----------------------------------
+# Phase 16D: spell support compatibility, loadout, resolved casting,
+# multiple projectiles and independent impact tests.
+# All implementation is header-only C++20; SDL is not required.
+# ----------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase16DSupportTests.cpp")
+    add_executable(Phase16DSupportTests
+        ../tests/Phase16DSupportTests.cpp
+    )
+    target_include_directories(Phase16DSupportTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase16DSupportTests COMMAND Phase16DSupportTests)
 endif()

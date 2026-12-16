@@ -15,6 +15,7 @@
 #include "DreamBox/Combat/ElementalProjectileRenderer.h"
 #include "DreamBox/Skills/SkillSelection.h"
 #include "DreamBox/Skills/SkillMenu.h"
+#include "DreamBox/Spells/SpellSupports.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -488,9 +489,12 @@ namespace DreamBox
             }
             const SpellId selected = SkillSelection::Session().SelectedMagic();
             const bool learned = ShopInteractionUI::Spells().CanCast(selected);
+            // Resolve support modifiers at cast time so changes made through
+            // K > Magic > Supports apply to the NEXT spell cast.
+            const auto resolved = SpellSupportLoadout::Session().Resolve(selected);
             const bool cast = selected == SpellId::Fireball
-                ? fireball.Cast(center,direction,learned)
-                : elemental.Cast(selected,center,direction,learned,fireball);
+                ? fireball.Cast(center,direction,learned,resolved)
+                : elemental.Cast(selected,center,direction,learned,fireball,resolved);
             if (cast)
             {
                 if (const auto* spell = SpellRegistry::Find(selected))
