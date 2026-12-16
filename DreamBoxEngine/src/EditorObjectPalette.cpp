@@ -113,7 +113,9 @@ namespace DreamBox
             {"copper_ring_pickup", "Copper Ring", "OBJECTS", '\0', {223, 141, 77, 255}, "ring accessory copper wearable collectible", 0},
             {"iron_ore_pickup", "Iron Ore", "OBJECTS", '\0', {156, 174, 185, 255}, "crafting material iron ore mine rock collectible", 0},
             {"villager", "Villager", "NPCS", '\0', {60, 150, 170, 255}, "friendly citizen dialogue town", 0},
-            {"shopkeeper", "Shopkeeper", "NPCS", '\0', {121, 81, 158, 255}, "friendly merchant trader shop dialogue", 0}
+            {"shopkeeper", "Shopkeeper", "NPCS", '\0', {121, 81, 158, 255}, "friendly merchant trader shop dialogue", 0},
+            {"slime", "Slime", "ENEMIES", '\0', {109, 223, 92, 255},
+                "enemy hostile monster green slime chase melee combat spell damage", 0}
         });
         m_sidebarHint = MakeText("CLICK IMAGE OR BROWSE", 12.0f);
         m_sidebarButton = MakeText("BROWSE OBJECTS", 16.0f, true);

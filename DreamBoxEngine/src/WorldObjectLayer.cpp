@@ -17,9 +17,9 @@ namespace DreamBox
 {
     namespace
     {
-        constexpr std::array<std::string_view, 19> Types{{
+        constexpr std::array<std::string_view, 20> Types{{
             "tree", "boulder", "barrel", "crate", "bush", "campfire",
-            "villager", "shopkeeper",
+            "villager", "shopkeeper", "slime",
             "health_potion_pickup", "mana_potion_pickup", "torch_pickup",
             "standing_torch", "iron_sword_pickup",
             "wooden_shield_pickup", "leather_cap_pickup", "leather_vest_pickup",
@@ -128,6 +128,13 @@ namespace DreamBox
                 "    KKKK    ", "   MMMMMM   ", "  MMmmmmMM  ", "  MMSSSSMM  ",
                 "  MMSSSSMM  ", "   MMMMMM   ", "   CC  CC   ", "   CC  CC   "
             }};
+            // Hostile Slime: a 12x12 original icon. In the editor it is a
+            // placed object; gameplay extracts it into the runtime AI model.
+            static const Sprite slime{{
+                "            ", "            ", "    ZZZZ    ", "  ZZZZZZZZ  ",
+                " ZZZZZZZZZZ ", " ZZZZZZZZZZ ", "ZZZZDzZZDzZZ", "ZZZZDzZZDzZZ",
+                "ZZZZZZZZZZZZ", "ZzzZZZZZZzzZ", " ZzzzzzzzzZ ", "  zzzzzzzz  "
+            }};
             // Original 12x12 world pickups. Their asset IDs persist in
             // .objects files even after these placeholders are replaced.
             static const Sprite healthPotion{{
@@ -184,6 +191,7 @@ namespace DreamBox
             if (type == "barrel") return barrel;
             if (type == "crate") return crate;
             if (type == "bush") return bush;
+            if (type == "slime") return slime;
             if (type == "villager") return villager;
             if (type == "shopkeeper") return shopkeeper;
             return campfire;
@@ -221,6 +229,9 @@ namespace DreamBox
             case 'I': return {215, 126, 67, 255}; // copper
             case 'i': return {154, 75, 37, 255}; // copper shadow
             case 'V': return {97, 184, 183, 255}; // ring stone
+            case 'Z': return {109, 223, 92, 255}; // slime bright green
+            case 'z': return {48, 147, 74, 255}; // slime dark green
+            case 'D': return {29, 46, 43, 255}; // slime eyes
             default: return {0, 0, 0, 0};
             }
         }

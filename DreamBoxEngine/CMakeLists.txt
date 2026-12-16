@@ -157,6 +157,9 @@ add_executable(
     include/DreamBox/Spells/SpellTags.h
     include/DreamBox/Spells/SpellDefinition.h
     include/DreamBox/Spells/SpellRegistry.h
+    # Phase 17A: hostile Slime gameplay, health and rendering
+    include/DreamBox/Enemies/EnemySystem.h
+    include/DreamBox/Enemies/EnemyRenderer.h
     # Phase 16C: 30 tiered elemental spell concepts
     include/DreamBox/Spells/SpellConceptCatalog.h
     # Phase 16D: spell-support definitions and loadout
@@ -889,4 +892,26 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase16DSupportTests.cpp")
     target_include_directories(Phase16DSupportTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase16DSupportTests COMMAND Phase16DSupportTests)
+endif()
+
+# ==================================
+# Phase 17A: Slime enemy combat simulation (pure C++20)
+# ==================================
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17ASlimeCombatTests.cpp")
+    add_executable(Phase17ASlimeCombatTests
+        ../tests/Phase17ASlimeCombatTests.cpp)
+    target_include_directories(Phase17ASlimeCombatTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase17ASlimeCombatTests COMMAND Phase17ASlimeCombatTests)
+endif()
+
+# Phase 17A: editor Slime object serialization and copy/paste regression.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17AWorldObjectTests.cpp")
+    add_executable(Phase17AWorldObjectTests
+        ../tests/Phase17AWorldObjectTests.cpp
+        src/WorldObjectLayer.cpp)
+    target_include_directories(Phase17AWorldObjectTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    target_link_libraries(Phase17AWorldObjectTests PRIVATE SDL3::SDL3)
+    add_test(NAME Phase17AWorldObjectTests COMMAND Phase17AWorldObjectTests)
 endif()

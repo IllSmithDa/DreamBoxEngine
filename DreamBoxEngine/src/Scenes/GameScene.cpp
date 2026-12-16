@@ -16,6 +16,8 @@
 #include "DreamBox/Skills/SkillSelection.h"
 #include "DreamBox/Skills/SkillMenu.h"
 #include "DreamBox/Spells/SpellSupports.h"
+#include "DreamBox/Enemies/EnemySystem.h"
+#include "DreamBox/Enemies/EnemyRenderer.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -43,6 +45,7 @@ namespace DreamBox
         // Consume the queued props only when launched from the editor.
         m_isPlaytest = playtestMap.has_value();
         WorldObjectGameplayBridge::BeginGameSession(m_isPlaytest);
+        EnemySystem::Session().Reset();
         NpcApproachController::Cancel(); // new level/session, no stale target
         SDL_Log("GameScene: playtest=%d, world props=%zu",
                 m_isPlaytest ? 1 : 0,
@@ -425,8 +428,28 @@ namespace DreamBox
             deltaTime
         );
 
-        // Equipment-driven melee swing: visible only with an equipped sword.
-        // No NPC damage until a separate hostile/enemy system is introduced.
+        // Move hostile slimes while leaving friendly NPCs untouched.
+        auto& enemies = EnemySystem::Session();
+        const auto enemySolid = [this](const EnemyRect& candidate)
+        {
+            const SDL_FRect hit{candidate.x, candidate.y,
+                                candidate.w, candidate.h};
+            const float maxX = static_cast<float>(Tilemap::Columns * Tilemap::TileSize);
+            const float maxY = static_cast<float>(Tilemap::Rows * Tilemap::TileSize);
+            return candidate.x < 0.0f || candidate.y < 0.0f ||
+                candidate.x + candidate.w > maxX || candidate.y + candidate.h > maxY ||
+                m_tilemap.CollidesWithWall(hit) ||
+                m_interactions.CollidesWithSolid(hit) ||
+                WorldObjectPhysics::CollidesWithSolid(hit);
+        };
+        const SDL_FRect playerHit = m_player.GetCollisionBounds();
+        enemies.Update(deltaTime,
+            EnemyRect{playerHit.x,playerHit.y,playerHit.w,playerHit.h},
+            enemySolid,
+            [](int amount){return PlayerVitals::Session().Damage(amount);});
+
+        // The sword still uses the existing directional swing visual.
+        // Damage is restricted to hostile enemies and occurs once per swing.
         MeleeAttackController::Update(deltaTime, movementX, movementY);
         if (input.IsKeyPressed(SDL_SCANCODE_SPACE))
         {
@@ -435,6 +458,19 @@ namespace DreamBox
                 == CatalogItemId::IronSword;
             if (MeleeAttackController::TrySwing(hasSword))
             {
+                EnemyFacing strikeFacing = EnemyFacing::Down;
+                switch (MeleeAttackController::CurrentFacing())
+                {
+                case MeleeAttackController::Facing::Up:
+                    strikeFacing = EnemyFacing::Up; break;
+                case MeleeAttackController::Facing::Left:
+                    strikeFacing = EnemyFacing::Left; break;
+                case MeleeAttackController::Facing::Right:
+                    strikeFacing = EnemyFacing::Right; break;
+                case MeleeAttackController::Facing::Down: default: break;
+                }
+                enemies.SwordStrike(EnemyRect{currentBounds.x,currentBounds.y,
+                    currentBounds.w,currentBounds.h}, strikeFacing);
                 CancelAutomaticAction();
                 m_interactions.ClearSelection();
             }
@@ -448,7 +484,7 @@ namespace DreamBox
         // ----------------------------------
         auto& fireball = FireballSpellController::Session();
         auto& elemental = ElementalProjectileController::Session();
-        const auto projectileBlocked = [this](
+        const auto projectileBlocked = [this, &enemies](
             const FireballSpellController::Rect& candidate)
         {
             const SDL_FRect bounds{candidate.x,candidate.y,
@@ -462,10 +498,31 @@ namespace DreamBox
                 bounds.y + bounds.h > worldH ||
                 m_tilemap.CollidesWithWall(bounds) ||
                 m_interactions.CollidesWithSolid(bounds) ||
-                WorldObjectPhysics::CollidesWithSolid(bounds);
+                WorldObjectPhysics::CollidesWithSolid(bounds) ||
+                enemies.BlocksProjectile(EnemyRect{bounds.x,bounds.y,bounds.w,bounds.h});
         };
         fireball.Update(deltaTime, projectileBlocked);
         elemental.Update(deltaTime, projectileBlocked);
+        // Explosions may expand over several frames. Per-projectile hit
+        // tokens ensure a Slime takes only one hit from each projectile.
+        for (int i = 0; i < fireball.ProjectileCount(); ++i)
+        {
+            if (fireball.CurrentPhase(i) != FireballSpellController::Phase::Exploding)
+                continue;
+            const auto position = fireball.Position(i);
+            enemies.SpellAreaDamage(position.x,position.y,
+                fireball.BlastRadius(i),EnemySystem::FireDamage,i);
+        }
+        for (int i = 0; i < elemental.ProjectileCount(); ++i)
+        {
+            if (elemental.CurrentPhase(i) != ElementalProjectileController::Phase::Impact)
+                continue;
+            const auto position = elemental.Position(i);
+            const int damage = elemental.CurrentSpell() == SpellId::IceShard
+                ? EnemySystem::FrostDamage : EnemySystem::LightningDamage;
+            enemies.SpellAreaDamage(position.x,position.y,
+                elemental.ImpactRadius(),damage,i);
+        }
 
         if (input.IsKeyPressed(SDL_SCANCODE_F) &&
             !fireball.Active() && !elemental.Active())
@@ -497,6 +554,7 @@ namespace DreamBox
                 : elemental.Cast(selected,center,direction,learned,fireball,resolved);
             if (cast)
             {
+                enemies.BeginSpellCast();
                 if (const auto* spell = SpellRegistry::Find(selected))
                     SDL_Log("%s cast: MP=%d/%d", spell->name.data(),
                         fireball.Mana(), FireballSpellController::MaxMana);
@@ -712,6 +770,9 @@ namespace DreamBox
         // Draw world props using game-space tile dimensions (40px), not the
         // level editor's preview size. Inventory and other overlays remain last.
         WorldObjectGameplayBridge::Render(renderer);
+        // Enemies own their live positions; the static spawn prop was removed
+        // from the gameplay copy when this level loaded.
+        EnemyRenderer::Render(renderer, EnemySystem::Session());
 
         // Highlight a clicked friendly NPC while the player approaches.
         if (const WorldObject* selected = NpcApproachController::Selected())
@@ -890,6 +951,8 @@ namespace DreamBox
 
         // Small selected-spell reminder; full skill selection is under K.
         SkillMenu::RenderHud(renderer);
+        EnemyRenderer::RenderPlayerHealth(renderer,
+            PlayerVitals::Session().Health(),PlayerVitals::MaxHealth);
 
         // ----------------------------------
         // Render gameplay overlays last
@@ -1040,6 +1103,24 @@ namespace DreamBox
             level,
             m_pickups.GetPickups().size()
         );
+
+        // Convert editor-placed "slime" objects into runtime actors.
+        // Removing them from the active *gameplay* layer prevents static
+        // copies from being rendered. It does not alter editor maps/saves.
+        auto& enemies = EnemySystem::Session();
+        enemies.Reset();
+        std::vector<std::uint64_t> slimeSpawnIds;
+        for (const WorldObject& object : WorldObjectGameplayBridge::Objects())
+        {
+            if (object.type != "slime") continue;
+            if (enemies.SpawnSlime(object.id, object.x, object.y,
+                    static_cast<float>(Tilemap::TileSize)))
+                slimeSpawnIds.push_back(object.id);
+        }
+        for (const std::uint64_t id : slimeSpawnIds)
+            WorldObjectGameplayBridge::RemoveActiveObject(id);
+        SDL_Log("Enemies: spawned %zu slime(s) on level %d",
+            enemies.AliveCount(), level);
 
         m_currentLevel = level;
 
