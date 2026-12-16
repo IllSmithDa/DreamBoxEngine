@@ -18,6 +18,7 @@ namespace DreamBox
     // K opens a modal, all-purpose SKILLS screen. Magic is playable today;
     // melee and ranged share this category model for future expansion.
     // Never mutates the item bag or Spellbook; only changes the active cast.
+    // Layout is designed for the current 1024x576 DreamBox gameplay viewport.
     class SkillMenu final
     {
     public:
@@ -28,6 +29,7 @@ namespace DreamBox
             s.renderer = renderer;
             s.font = fontPath;
             s.open = false;
+            s.waitForKRelease = false;
             s.category = SkillCategory::Magic;
             s.row = 0;
             for (auto& label : s.labels) label = {};
@@ -37,6 +39,8 @@ namespace DreamBox
         {
             State& s = Get();
             s.open = true;
+            // The key press that opened the menu must not also close it.
+            s.waitForKRelease = true;
             s.category = SkillCategory::Magic;
             s.row = 0;
             const SpellId active = SkillSelection::Session().SelectedMagic();
@@ -52,8 +56,11 @@ namespace DreamBox
         {
             State& s = Get();
             if (!s.open) return;
-            if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE) ||
-                input.IsKeyPressed(SDL_SCANCODE_K))
+            if (!input.IsKeyDown(SDL_SCANCODE_K))
+                s.waitForKRelease = false;
+            const bool closeWithK = !s.waitForKRelease &&
+                input.IsKeyPressed(SDL_SCANCODE_K);
+            if (input.IsKeyPressed(SDL_SCANCODE_ESCAPE) || closeWithK)
             {
                 Close();
                 return;
@@ -106,16 +113,16 @@ namespace DreamBox
             SDL_BlendMode oldBlend = SDL_BLENDMODE_NONE;
             SDL_GetRenderDrawBlendMode(renderer, &oldBlend);
             SDL_SetRenderDrawBlendMode(renderer, SDL_BLENDMODE_BLEND);
-            Fill(renderer, {0,0,1280,720}, 4,8,14,205);
+            Fill(renderer, {0,0,1024,576}, 4,8,14,205);
             Fill(renderer, Panel, 23,34,48);
             Border(renderer, Panel, 102,135,165);
             Fill(renderer, {Panel.x,Panel.y,Panel.w,8}, 71,124,173);
-            Label(0, "SKILLS & ABILITIES", 23, 640, 125);
+            Label(0, "SKILLS & ABILITIES", 23, 512, 58);
             Label(1, "Choose a magic spell to bind to F. Melee and ranged skills are here too.",
-                  12.0f, 640, 158);
+                  11.0f, 512, 92);
             Fill(renderer, CloseButton, 58,77,99);
             Border(renderer, CloseButton, 132,163,187);
-            Label(2,"X", 18, 966, 123);
+            Label(2,"X", 18, 881, 56);
 
             constexpr std::array<const char*,3> tabs{{"MAGIC","MELEE","RANGED"}};
             for (int tab = 0; tab < 3; ++tab)
@@ -127,8 +134,8 @@ namespace DreamBox
                 Label(3+tab,tabs[tab],15.0f,r.x+r.w*0.5f,r.y+9);
             }
 
-            Fill(renderer,{278,239,422,314},16,26,38);
-            Border(renderer,{278,239,422,314},61,87,109);
+            Fill(renderer,{128,166,445,292},16,26,38);
+            Border(renderer,{128,166,445,292},61,87,109);
             const int count = SkillRegistry::Count(s.category);
             for (int row = 0; row < count; ++row)
             {
@@ -140,49 +147,49 @@ namespace DreamBox
                     SkillSelection::Session().SelectedMagic() == skill->spellId;
                 Fill(renderer,r,selected?56:31,selected?87:49,selected?117:69);
                 Border(renderer,r,selected?163:73,selected?191:104,selected?219:132);
-                Label(7+row*2,std::string(skill->name),15.5f,r.x+151,r.y+13);
+                Label(7+row*2,std::string(skill->name),15.5f,r.x+150,r.y+13);
                 std::string status = "COMING LATER";
                 if (skill->category == SkillCategory::Magic)
                     status = !book.CanCast(skill->spellId)?"LOCKED":
                         assigned?"ACTIVE - F":"CLICK OR ENTER TO EQUIP";
                 else if (skill->implemented)
                     status = "READY - SPACE / SWORD REQUIRED";
-                Label(8+row*2,status,10.5f,r.x+196,r.y+40);
+                Label(8+row*2,status,10.5f,r.x+200,r.y+43);
             }
 
-            Fill(renderer,{719,239,278,314},29,43,61);
-            Border(renderer,{719,239,278,314},67,96,124);
+            Fill(renderer,{588,166,305,292},29,43,61);
+            Border(renderer,{588,166,305,292},67,96,124);
             const auto* skill = SkillRegistry::At(s.category, s.row);
             if (skill)
             {
-                Label(19,std::string(skill->name),17,858,261);
-                Label(20,std::string(skill->description),12,858,307);
+                Label(19,std::string(skill->name),17,740,189);
+                Label(20,std::string(skill->description),12,740,233);
                 if (skill->category == SkillCategory::Magic)
                 {
                     const auto* def = SpellRegistry::Find(skill->spellId);
                     if (def)
                     {
-                        Label(21,"MANA: " + std::to_string(def->stats.manaCost),13,858,370);
-                        Label(22,"RANGE: " + std::to_string(static_cast<int>(def->stats.maxRange)),13,858,403);
-                        Label(23,"CAST WITH F",13,858,445);
-                        Label(24,"Status effects and upgrades: planned",10,858,492);
+                        Label(21,"MANA: " + std::to_string(def->stats.manaCost),13,740,300);
+                        Label(22,"RANGE: " + std::to_string(static_cast<int>(def->stats.maxRange)),13,740,329);
+                        Label(23,"CAST WITH F",13,740,366);
+                        Label(24,"Status effects and upgrades: planned",10,740,414);
                     }
                 }
                 else if (skill->category == SkillCategory::Melee)
                 {
-                    Label(21,"SPACE: SWORD ATTACK",12,858,370);
-                    Label(22,"More melee abilities: upcoming",11,858,410);
+                    Label(21,"SPACE: SWORD ATTACK",12,740,300);
+                    Label(22,"More melee abilities: upcoming",11,740,341);
                 }
                 else
                 {
-                    Label(21,"Future bows and ranged skills",11,858,370);
-                    Label(22,"Not available for casting yet",11,858,410);
+                    Label(21,"Future bows and ranged skills",11,740,300);
+                    Label(22,"Not available for casting yet",11,740,341);
                 }
             }
             Label(25,"K / ESC: CLOSE    TAB: CATEGORY    UP/DOWN: SELECT    ENTER: EQUIP MAGIC",
-                  11.5f,640,582);
+                  11.0f,512,484);
             Label(26,"F casts active magic  |  SPACE uses equipped sword  |  I opens inventory",
-                  10.5f,640,607);
+                  10.0f,512,506);
             SDL_SetRenderDrawBlendMode(renderer, oldBlend);
         }
 
@@ -192,7 +199,7 @@ namespace DreamBox
             const auto* def = SpellRegistry::Find(
                 SkillSelection::Session().SelectedMagic());
             Label(29,std::string("F: ") + (def ? std::string(def->name) : "SPELL") +
-                  "    K: SKILLS",11.0f,640.0f,16.0f);
+                  "    K: SKILLS",11.0f,512.0f,13.0f);
         }
 
     private:
@@ -207,20 +214,21 @@ namespace DreamBox
             SDL_Renderer* renderer = nullptr;
             std::string font;
             bool open = false;
+            bool waitForKRelease = false;
             SkillCategory category = SkillCategory::Magic;
             int row = 0;
             std::array<LabelEntry,40> labels{};
         };
         static State& Get() { static State s; return s; }
-        inline static constexpr SDL_FRect Panel{261,104,758,536};
-        inline static constexpr SDL_FRect CloseButton{946,114,40,33};
+        inline static constexpr SDL_FRect Panel{112,38,800,500};
+        inline static constexpr SDL_FRect CloseButton{865,51,32,30};
         static SDL_FRect TabRect(int tab)
         {
-            return {278.0f+tab*240.0f,193.0f,224.0f,38.0f};
+            return {128.0f+tab*254.0f,118.0f,242.0f,36.0f};
         }
         static SDL_FRect RowRect(int row)
         {
-            return {288.0f,252.0f+row*78.0f,402.0f,68.0f};
+            return {139.0f,178.0f+row*88.0f,423.0f,74.0f};
         }
         static void SetCategory(State& s, int n)
         {

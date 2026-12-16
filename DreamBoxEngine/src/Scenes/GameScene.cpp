@@ -11,6 +11,10 @@
 #include "DreamBox/PlayerEquipmentRenderer.h"
 #include "DreamBox/Combat/FireballSpellController.h"
 #include "DreamBox/Combat/FireballRenderer.h"
+#include "DreamBox/Combat/ElementalProjectileController.h"
+#include "DreamBox/Combat/ElementalProjectileRenderer.h"
+#include "DreamBox/Skills/SkillSelection.h"
+#include "DreamBox/Skills/SkillMenu.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -101,9 +105,15 @@ namespace DreamBox
         PlayerVitals::Session().Reset();
         MeleeAttackController::BeginSession();
         FireballSpellController::Session().Reset();
-        // First playable magic ability. Learned spells live in the Spellbook,
-        // never in the physical backpack, and appear under Inventory > Spells.
+        ElementalProjectileController::Session().Reset();
+        SkillSelection::Session().Reset();
+        SkillMenu::BeginSession(renderer, inventoryFontPath);
+        SDL_Log("Phase16B Skills: initialized (K opens Skills & Abilities)");
+        // The starter elemental trio is learned for this gameplay prototype.
+        // Spellbook remains authoritative; skill selection only changes F.
         ShopInteractionUI::MutableSpells().Learn(SpellId::Fireball);
+        ShopInteractionUI::MutableSpells().Learn(SpellId::IceShard);
+        ShopInteractionUI::MutableSpells().Learn(SpellId::LightningBolt);
 
 
         std::string texturePath =
@@ -164,6 +174,15 @@ namespace DreamBox
         // Overlay input handling
         // ==================================
 
+        // The unified Skills menu is modal: while open, no player movement,
+        // shop interactions or combat input leaks through to the world.
+        if (SkillMenu::IsOpen())
+        {
+            SkillMenu::HandleInput(input, ShopInteractionUI::Spells());
+            m_interactions.Update(false, m_player.GetCollisionBounds());
+            return SceneRequest::None;
+        }
+
         // 1. An open pause menu owns all input.
         if (m_overlayMode == OverlayMode::Pause)
         {
@@ -200,6 +219,14 @@ namespace DreamBox
         // 2. An open inventory owns all input.
         if (m_overlayMode == OverlayMode::Inventory)
         {
+            // Inventory > Spells and the Skills menu share the same Spellbook.
+            if (input.IsKeyPressed(SDL_SCANCODE_K))
+            {
+                m_overlayMode = OverlayMode::None;
+                SkillMenu::Open();
+                SDL_Log("Phase16B Skills: K pressed in inventory - menu opened");
+                return SceneRequest::None;
+            }
             ShopInteractionUI::HandleInventoryItemUse(input);
             if (ShopInteractionUI::InventoryCloseRequested(input))
             {
@@ -262,6 +289,16 @@ namespace DreamBox
                 m_inventoryPanel->Refresh(m_inventory);
             }
 
+            return SceneRequest::None;
+        }
+
+        // K opens the common Skills & Abilities menu (Magic/Melee/Ranged).
+        if (input.IsKeyPressed(SDL_SCANCODE_K))
+        {
+            SkillMenu::Open();
+            SDL_Log("Phase16B Skills: K pressed in gameplay - menu opened");
+            CancelAutomaticAction();
+            m_interactions.ClearSelection();
             return SceneRequest::None;
         }
 
@@ -404,36 +441,40 @@ namespace DreamBox
 
 
         // ----------------------------------
-        // Fireball: F casts in the last facing direction. Movement / melee
-        // remain independent. Impacts and range limit both trigger a blast.
+        // The selected Magic skill is bound to F. All three starter spells
+        // share the original mana pool and world-solid collision rules.
+        // The Space-key sword attack remains completely independent.
         // ----------------------------------
         auto& fireball = FireballSpellController::Session();
-        fireball.Update(deltaTime,
-            [this](const FireballSpellController::Rect& candidate)
-            {
-                const SDL_FRect bounds{candidate.x, candidate.y,
-                                       candidate.w, candidate.h};
-                const float worldW = static_cast<float>(
-                    Tilemap::Columns * Tilemap::TileSize);
-                const float worldH = static_cast<float>(
-                    Tilemap::Rows * Tilemap::TileSize);
-                return bounds.x < 0.0f || bounds.y < 0.0f ||
-                    bounds.x + bounds.w > worldW ||
-                    bounds.y + bounds.h > worldH ||
-                    m_tilemap.CollidesWithWall(bounds) ||
-                    m_interactions.CollidesWithSolid(bounds) ||
-                    WorldObjectPhysics::CollidesWithSolid(bounds);
-            });
+        auto& elemental = ElementalProjectileController::Session();
+        const auto projectileBlocked = [this](
+            const FireballSpellController::Rect& candidate)
+        {
+            const SDL_FRect bounds{candidate.x,candidate.y,
+                                   candidate.w,candidate.h};
+            const float worldW = static_cast<float>(
+                Tilemap::Columns * Tilemap::TileSize);
+            const float worldH = static_cast<float>(
+                Tilemap::Rows * Tilemap::TileSize);
+            return bounds.x < 0.0f || bounds.y < 0.0f ||
+                bounds.x + bounds.w > worldW ||
+                bounds.y + bounds.h > worldH ||
+                m_tilemap.CollidesWithWall(bounds) ||
+                m_interactions.CollidesWithSolid(bounds) ||
+                WorldObjectPhysics::CollidesWithSolid(bounds);
+        };
+        fireball.Update(deltaTime, projectileBlocked);
+        elemental.Update(deltaTime, projectileBlocked);
 
-        if (input.IsKeyPressed(SDL_SCANCODE_F))
+        if (input.IsKeyPressed(SDL_SCANCODE_F) &&
+            !fireball.Active() && !elemental.Active())
         {
             const SDL_FRect player = m_player.GetBounds();
             const FireballSpellController::Point center{
                 player.x + player.w * 0.5f,
                 player.y + player.h * 0.5f
             };
-            FireballSpellController::Direction direction =
-                FireballSpellController::Direction::Down;
+            auto direction = FireballSpellController::Direction::Down;
             switch (MeleeAttackController::CurrentFacing())
             {
             case MeleeAttackController::Facing::Up:
@@ -445,11 +486,16 @@ namespace DreamBox
             case MeleeAttackController::Facing::Down: default:
                 break;
             }
-            if (fireball.Cast(center, direction,
-                    ShopInteractionUI::Spells().Knows(SpellId::Fireball)))
+            const SpellId selected = SkillSelection::Session().SelectedMagic();
+            const bool learned = ShopInteractionUI::Spells().CanCast(selected);
+            const bool cast = selected == SpellId::Fireball
+                ? fireball.Cast(center,direction,learned)
+                : elemental.Cast(selected,center,direction,learned,fireball);
+            if (cast)
             {
-                SDL_Log("Fireball cast: MP=%d/%d",
-                    fireball.Mana(), FireballSpellController::MaxMana);
+                if (const auto* spell = SpellRegistry::Find(selected))
+                    SDL_Log("%s cast: MP=%d/%d", spell->name.data(),
+                        fireball.Mana(), FireballSpellController::MaxMana);
             }
         }
 
@@ -769,6 +815,8 @@ namespace DreamBox
         // Render the projectile and expanding blast on top of world sprites
         // and player equipment, but underneath inventory/dialogue overlays.
         FireballRenderer::Render(renderer, FireballSpellController::Session());
+        ElementalProjectileRenderer::Render(renderer,
+            ElementalProjectileController::Session());
 
         if (m_showCollisionBounds)
         {
@@ -836,6 +884,9 @@ namespace DreamBox
             );
         }
 
+        // Small selected-spell reminder; full skill selection is under K.
+        SkillMenu::RenderHud(renderer);
+
         // ----------------------------------
         // Render gameplay overlays last
         // ----------------------------------
@@ -865,6 +916,8 @@ namespace DreamBox
                 m_player.GetCollisionBounds());
             ShopInteractionUI::RenderShop(renderer);
         }
+        // Skills menu is rendered last, above the world and other HUD.
+        SkillMenu::Render(renderer, ShopInteractionUI::Spells());
 
     }
     
