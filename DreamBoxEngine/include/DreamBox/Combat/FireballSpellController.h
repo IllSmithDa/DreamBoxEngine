@@ -63,18 +63,36 @@ namespace DreamBox
             m_cooldown=std::max(0.0f,cooldownSeconds);
             return true;
         }
+        // Legacy cardinal-direction API is retained for existing callers/tests.
         bool Cast(Point center,Direction facing,bool learned)
         {
-            return Cast(center,facing,learned,{SpellRegistry::Fireball().stats,1,0.0f});
+            return Cast(center,Unit(facing),learned,
+                {SpellRegistry::Fireball().stats,1,0.0f});
         }
         bool Cast(Point center,Direction facing,bool learned,const ResolvedSpell& resolved)
         {
+            return Cast(center,Unit(facing),learned,resolved);
+        }
+
+        // Phase 17B: 360-degree aim for mouse/touch/controller input adapters.
+        // Aim is a VECTOR, not a world-space target. Normalized before use.
+        bool Cast(Point center,Point aim,bool learned)
+        {
+            return Cast(center,aim,learned,
+                {SpellRegistry::Fireball().stats,1,0.0f});
+        }
+        bool Cast(Point center,Point aim,bool learned,const ResolvedSpell& resolved)
+        {
+            const float lengthSquared=aim.x*aim.x+aim.y*aim.y;
+            if(!std::isfinite(lengthSquared)||lengthSquared<0.000001f)
+                return false; // Bad input never consumes MP.
+            const float inverseLength=1.0f/std::sqrt(lengthSquared);
+            const Point unit{aim.x*inverseLength,aim.y*inverseLength};
             if(!learned||!SpellRegistry::Fireball().castImplemented||
                 !TrySpendMana(resolved.stats.manaCost,resolved.stats.cooldownSeconds))return false;
             m_stats=resolved.stats;
             m_count=std::clamp(resolved.projectileCount,1,MaxProjectiles);
             m_parts={};
-            const auto unit=Unit(facing);
             for(int i=0;i<m_count;++i)
             {
                 const float angle=m_count==1?0.0f:

@@ -40,14 +40,31 @@ namespace DreamBox
             return Valid(i)&&m_stats.blastDuration>0.0f?
                 std::clamp(m_parts[i].elapsed/m_stats.blastDuration,0.0f,1.0f):1.0f;
         }
+        // Existing directional API remains valid for old tests and call sites.
         bool Cast(SpellId id,Point center,Direction facing,bool learned,FireballSpellController& mana)
         {
             const auto* def=SpellRegistry::Find(id);
-            return def&&Cast(id,center,facing,learned,mana,{def->stats,1,0.0f});
+            return def&&Cast(id,center,Unit(facing),learned,mana,{def->stats,1,0.0f});
         }
         bool Cast(SpellId id,Point center,Direction facing,bool learned,
                   FireballSpellController& mana,const ResolvedSpell& resolved)
         {
+            return Cast(id,center,Unit(facing),learned,mana,resolved);
+        }
+
+        // Phase 17B: arbitrary 2D aiming direction shared with Fireball.
+        bool Cast(SpellId id,Point center,Point aim,bool learned,FireballSpellController& mana)
+        {
+            const auto* def=SpellRegistry::Find(id);
+            return def&&Cast(id,center,aim,learned,mana,{def->stats,1,0.0f});
+        }
+        bool Cast(SpellId id,Point center,Point aim,bool learned,
+                  FireballSpellController& mana,const ResolvedSpell& resolved)
+        {
+            const float lengthSquared=aim.x*aim.x+aim.y*aim.y;
+            if(!std::isfinite(lengthSquared)||lengthSquared<0.000001f)return false;
+            const float inv=1.0f/std::sqrt(lengthSquared);
+            const Point unit{aim.x*inv,aim.y*inv};
             const auto* def=SpellRegistry::Find(id);
             if(!learned||Active()||mana.Active()||!def||!def->castImplemented||
                 (id!=SpellId::IceShard&&id!=SpellId::LightningBolt)||
@@ -56,7 +73,6 @@ namespace DreamBox
             m_id=id;m_stats=resolved.stats;
             m_count=std::clamp(resolved.projectileCount,1,MaxProjectiles);
             m_parts={};
-            const Point unit=Unit(facing);
             for(int i=0;i<m_count;++i)
             {
                 const float angle=m_count==1?0.0f:

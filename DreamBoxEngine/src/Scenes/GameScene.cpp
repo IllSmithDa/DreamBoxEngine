@@ -18,6 +18,8 @@
 #include "DreamBox/Spells/SpellSupports.h"
 #include "DreamBox/Enemies/EnemySystem.h"
 #include "DreamBox/Enemies/EnemyRenderer.h"
+#include "DreamBox/Input/AbilityAimController.h"
+#include "DreamBox/Combat/AimPreviewRenderer.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -111,6 +113,7 @@ namespace DreamBox
         FireballSpellController::Session().Reset();
         ElementalProjectileController::Session().Reset();
         SkillSelection::Session().Reset();
+        AbilityAimController::Session().Reset();
         SkillMenu::BeginSession(renderer, inventoryFontPath);
         SDL_Log("Phase16B Skills: initialized (K opens Skills & Abilities)");
         // The starter elemental trio is learned for this gameplay prototype.
@@ -326,6 +329,16 @@ namespace DreamBox
         // Mouse hover position
         // ----------------------------------
             
+        // Phase 17B: cursor position updates a shared aim state without
+        // consuming mouse clicks or replacing click-to-move interactions.
+        if (input.WasMouseMoved() || input.WasPointPressed())
+        {
+            const float x = input.GetMouseX();
+            const float y = input.GetMouseY();
+            AbilityAimController::Session().SetTarget({x, y},
+                static_cast<float>(Tilemap::Columns * Tilemap::TileSize),
+                static_cast<float>(Tilemap::Rows * Tilemap::TileSize));
+        }
         if (input.WasMouseMoved())
         {
             m_hoverPoint = SDL_FPoint{
@@ -532,18 +545,23 @@ namespace DreamBox
                 player.x + player.w * 0.5f,
                 player.y + player.h * 0.5f
             };
-            auto direction = FireballSpellController::Direction::Down;
+            // Keyboard movement still controls sword facing and animations.
+            // The selected spell independently aims at the mouse target.
+            AbilityAimController::Point fallback{0.0f, 1.0f};
             switch (MeleeAttackController::CurrentFacing())
             {
             case MeleeAttackController::Facing::Up:
-                direction = FireballSpellController::Direction::Up; break;
+                fallback = {0.0f, -1.0f}; break;
             case MeleeAttackController::Facing::Left:
-                direction = FireballSpellController::Direction::Left; break;
+                fallback = {-1.0f, 0.0f}; break;
             case MeleeAttackController::Facing::Right:
-                direction = FireballSpellController::Direction::Right; break;
-            case MeleeAttackController::Facing::Down: default:
-                break;
+                fallback = {1.0f, 0.0f}; break;
+            case MeleeAttackController::Facing::Down: default: break;
             }
+            const auto aim = AbilityAimController::Session().Resolve(
+                {center.x, center.y}, fallback);
+            const FireballSpellController::Point direction{
+                aim.direction.x, aim.direction.y};
             const SpellId selected = SkillSelection::Session().SelectedMagic();
             const bool learned = ShopInteractionUI::Spells().CanCast(selected);
             // Resolve support modifiers at cast time so changes made through
@@ -947,6 +965,33 @@ namespace DreamBox
                 moveTarget->x,
                 moveTarget->y + markerSize
             );
+        }
+
+        // Aim overlay is passive: no clicks are captured, and gameplay
+        // overlays always render above it. Hide during other modal screens.
+        if (m_overlayMode == OverlayMode::None && !SkillMenu::IsOpen() &&
+            !ShopInteractionUI::IsOpen() && !NpcDialogueController::IsOpen())
+        {
+            const SDL_FRect player = m_player.GetBounds();
+            const AbilityAimController::Point center{
+                player.x + player.w * 0.5f,
+                player.y + player.h * 0.5f};
+            AbilityAimController::Point fallback{0.0f, 1.0f};
+            switch (MeleeAttackController::CurrentFacing())
+            {
+            case MeleeAttackController::Facing::Up:
+                fallback = {0.0f, -1.0f}; break;
+            case MeleeAttackController::Facing::Left:
+                fallback = {-1.0f, 0.0f}; break;
+            case MeleeAttackController::Facing::Right:
+                fallback = {1.0f, 0.0f}; break;
+            case MeleeAttackController::Facing::Down: default: break;
+            }
+            const SpellId selected = SkillSelection::Session().SelectedMagic();
+            const auto resolved = SpellSupportLoadout::Session().Resolve(selected);
+            AimPreviewRenderer::Render(renderer, center,
+                AbilityAimController::Session().Resolve(center, fallback),
+                resolved.stats.maxRange, selected);
         }
 
         // Small selected-spell reminder; full skill selection is under K.

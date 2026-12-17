@@ -147,8 +147,10 @@ add_executable(
     include/DreamBox/MeleeAttackController.h
     include/DreamBox/Combat/FireballSpellController.h
     include/DreamBox/Combat/FireballRenderer.h
+    include/DreamBox/Combat/AimPreviewRenderer.h
     include/DreamBox/Combat/ElementalProjectileController.h
     include/DreamBox/Combat/ElementalProjectileRenderer.h
+    include/DreamBox/Input/AbilityAimController.h
     include/DreamBox/Skills/SkillRegistry.h
     include/DreamBox/Skills/SkillSelection.h
     include/DreamBox/Skills/SkillMenu.h
@@ -914,4 +916,16 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17AWorldObjectTests.cpp")
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     target_link_libraries(Phase17AWorldObjectTests PRIVATE SDL3::SDL3)
     add_test(NAME Phase17AWorldObjectTests COMMAND Phase17AWorldObjectTests)
+endif()
+
+# ==================================
+# Phase 17B: universal directional input and projectile aiming
+# ==================================
+# Header-only C++20 tests; SDL is not needed for this target.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17BAbilityAimTests.cpp")
+    add_executable(Phase17BAbilityAimTests
+        ../tests/Phase17BAbilityAimTests.cpp)
+    target_include_directories(Phase17BAbilityAimTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase17BAbilityAimTests COMMAND Phase17BAbilityAimTests)
 endif()
