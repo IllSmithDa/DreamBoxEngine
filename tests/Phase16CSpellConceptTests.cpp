@@ -27,6 +27,9 @@ int main()
     book.Learn(SpellId::Fireball);
     book.Learn(SpellId::IceShard);
     book.Learn(SpellId::LightningBolt);
+    book.Learn(SpellId::FlameWave);
+    book.Learn(SpellId::FrostNova);
+    book.Learn(SpellId::ArcLash);
     auto& selected=SkillSelection::Session();
     selected.Reset();
     Check(SpellConceptCatalog::At(SpellElement::None,0)==nullptr,"No unknown school");
@@ -50,7 +53,16 @@ int main()
                 Check(c->areaRadiusUnits>p->areaRadiusUnits,"Area grows");
                 Check(c->effectSeconds>p->effectSeconds,"Duration grows");
                 Check(c->manaCost>p->manaCost,"Cost grows");
-                Check(c->playableId==SpellId::Count,"No unimplemented ID gets a casting binding");
+                const auto expected = element==SpellElement::Fire && i==2
+                     ? SpellId::FlameWave : element==SpellElement::Frost && i==3
+                     ? SpellId::FrostNova : element==SpellElement::Lightning && i==2
+                     ? SpellId::ArcLash : SpellId::Count;
+                Check(c->playableId==expected,"Only selected concept experiments are castable");
+                if (expected != SpellId::Count)
+                {
+                    Check(book.CanCast(expected),"Implemented experimental spell is learned");
+                    Check(selected.SelectMagic(expected,book),"Can bind experimental spell");
+                }
             }
             else
             {
