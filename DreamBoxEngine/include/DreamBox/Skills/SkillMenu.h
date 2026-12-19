@@ -20,8 +20,8 @@
 namespace DreamBox
 {
     // Phase 16C: browsable 10-tier elemental design previews in the existing
-    // unified K menu. ONLY the three Tier-1 spells can be assigned to F.
-    // All other entries are non-castable concepts; no save IDs are allocated.
+    // unified K menu. Three extra non-projectile experiments can now be cast.
+    // All remaining concepts are still previews.
     class SkillMenu final
     {
     public:
@@ -216,7 +216,7 @@ namespace DreamBox
             Border(renderer,Panel,102,135,165);
             Fill(renderer,{Panel.x,Panel.y,Panel.w,8},71,124,173);
             Label(0,"SKILLS & ABILITIES",23,512,54);
-            Label(1,"Browse ability concepts; only starter spells are currently playable.",
+            Label(1,"Browse 30 spells; three experimental area spells are now playable.",
                   10.5f,512,90);
             Fill(renderer,CloseButton,58,77,99);
             Border(renderer,CloseButton,132,163,187);
@@ -318,16 +318,23 @@ namespace DreamBox
             if (s.category != SkillCategory::Magic) return;
             s.supportsView = !s.supportsView;
             s.supportRow = 0;
-            if (s.supportsView) s.row=0; // supports operate on tier-1 playable spell
+            // Supports act on the currently highlighted playable spell.
+            // For a concept-only row, use the school's tier-one spell.
         }
         static SpellId ElementStarter(SpellElement e)
         {
             const auto* entry=SpellConceptCatalog::At(e,0);
             return entry ? entry->playableId : SpellId::Count;
         }
+        static SpellId SelectedSupportSpell(const State& s)
+        {
+            const auto* entry=SpellConceptCatalog::At(s.element,s.row);
+            return entry && entry->playableId != SpellId::Count
+                 ? entry->playableId : ElementStarter(s.element);
+        }
         static void ToggleChosenSupport(const State& s,const Spellbook& book)
         {
-            const SpellId id=ElementStarter(s.element);
+            const SpellId id=SelectedSupportSpell(s);
             if (!book.CanCast(id))return;
             SpellSupportLoadout::Session().Toggle(
                 id,static_cast<SpellSupportId>(s.supportRow));
@@ -428,7 +435,7 @@ namespace DreamBox
             // Supports are edited for the starter skill in each school.
             Fill(renderer,SupportButton,44,72,100);
             Border(renderer,SupportButton,98,151,192);
-            const auto id=ElementStarter(s.element);
+            const auto id=SelectedSupportSpell(s);
             const int used=SpellSupportLoadout::Session().UsedSlots(id);
             Label(32,"S: SUPPORTS ["+std::to_string(used)+" / 2]",
                   11.2f,739,432);
@@ -437,7 +444,7 @@ namespace DreamBox
         static void DrawSupports(SDL_Renderer* renderer,const State& s,
                                  const Spellbook& book)
         {
-            const SpellId id=ElementStarter(s.element);
+            const SpellId id=SelectedSupportSpell(s);
             const auto* spell=SpellRegistry::Find(id);
             const auto& loadout=SpellSupportLoadout::Session();
             const auto resolved=loadout.Resolve(id);

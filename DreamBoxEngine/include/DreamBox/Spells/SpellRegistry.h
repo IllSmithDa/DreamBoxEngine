@@ -13,7 +13,7 @@ namespace DreamBox
     class SpellRegistry final
     {
     public:
-        inline static constexpr std::array<SpellDefinition, 4> Catalog{{
+        inline static constexpr std::array<SpellDefinition, 7> Catalog{{
             {
                 SpellId::Fireball, "fireball", "FIREBALL",
                 "F: launches fire, traveling eight tiles before a fiery blast",
@@ -50,6 +50,36 @@ namespace DreamBox
                     SpellTag::Elemental | SpellTag::ChainEligible,
                 SpellStatus::Shocked,
                 {24, 0.30f, 600.0f, 360.0f, 6.0f, 16.0f, 0.19f, 0.0f},
+                true
+            },
+            // Phase 17E experimental shapes: distinct area/cast controllers.
+            {
+                SpellId::FlameWave, "flame_wave", "FLAME WAVE",
+                "A broad wave of fire sweeps forward in a cone",
+                SpellElement::Fire, SpellForm::Cone,
+                SpellTag::Area | SpellTag::Damage | SpellTag::Elemental,
+                SpellStatus::Burning,
+                {35, 0.65f, 0.0f, 384.0f, 0.0f, 74.0f, 1.20f, 40.0f},
+                true
+            },
+            {
+                SpellId::FrostNova, "frost_nova", "FROST NOVA",
+                "An expanding ring of cold around the caster",
+                SpellElement::Frost, SpellForm::Nova,
+                SpellTag::Area | SpellTag::Damage | SpellTag::Elemental |
+                    SpellTag::ChillEligible,
+                SpellStatus::Chilled,
+                {39, 1.10f, 0.0f, 392.0f, 0.0f, 66.0f, 1.80f, 26.0f},
+                true
+            },
+            {
+                SpellId::ArcLash, "arc_lash", "ARC LASH",
+                "A jagged electric sweep along the aimed line",
+                SpellElement::Lightning, SpellForm::Beam,
+                SpellTag::Area | SpellTag::Damage | SpellTag::Elemental |
+                    SpellTag::ChainEligible,
+                SpellStatus::Shocked,
+                {38, 0.52f, 0.0f, 440.0f, 0.0f, 42.0f, 0.80f, 32.0f},
                 true
             }
         }};

@@ -150,6 +150,8 @@ add_executable(
     include/DreamBox/Combat/AimPreviewRenderer.h
     include/DreamBox/Combat/CombatFeedback.h
     include/DreamBox/Combat/CombatHudRenderer.h
+    include/DreamBox/Combat/ConceptAreaSpellController.h
+    include/DreamBox/Combat/ConceptAreaSpellRenderer.h
     include/DreamBox/Combat/ElementalProjectileController.h
     include/DreamBox/Combat/ElementalProjectileRenderer.h
     include/DreamBox/Input/AbilityAimController.h
@@ -941,4 +943,13 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17CCombatHudTests.cpp")
     target_include_directories(Phase17CCombatHudTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase17CCombatHudTests COMMAND Phase17CCombatHudTests)
+endif()
+
+# Phase 17E: three experimental spell forms (pure C++20 controller tests).
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17EConceptSpellsTests.cpp")
+    add_executable(Phase17EConceptSpellsTests
+        ../tests/Phase17EConceptSpellsTests.cpp)
+    target_include_directories(Phase17EConceptSpellsTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase17EConceptSpellsTests COMMAND Phase17EConceptSpellsTests)
 endif()

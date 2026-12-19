@@ -13,7 +13,11 @@ namespace DreamBox
         HealingLight = 1,
         IceShard = 2,
         LightningBolt = 3,
-        Count = 4
+        // Append new IDs; never renumber the original four.
+        FlameWave = 4,
+        FrostNova = 5,
+        ArcLash = 6,
+        Count = 7
     };
 
     // Element and delivery are independent axes. A new element can reuse an
@@ -25,7 +29,7 @@ namespace DreamBox
 
     enum class SpellForm : std::uint8_t
     {
-        Projectile, Nova, Beam, GroundArea, Barrier, Self, Summon
+        Projectile, Nova, Beam, GroundArea, Barrier, Self, Summon, Cone
     };
 
     // Declarative intent only; no enemy status logic is applied in Phase 16A.

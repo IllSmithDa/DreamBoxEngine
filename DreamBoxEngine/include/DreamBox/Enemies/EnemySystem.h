@@ -176,6 +176,27 @@ namespace DreamBox
             return hits;
         }
 
+        // Hit a novel shape (cone/nova/arc) with the same once-per-cast token
+        // already used for projectile explosion area checks. The predicate
+        // receives the Slime's center and approximate hit radius.
+        template<class Contains>
+        int SpellShapeDamage(int damage, Contains&& contains)
+        {
+            if (m_spellToken == 0 || damage <= 0) return 0;
+            int hits = 0;
+            for (auto& enemy : m_enemies)
+            {
+                if (!enemy.Alive() || enemy.spellHitTokens[0] == m_spellToken)
+                    continue;
+                if (!contains(enemy.x, enemy.y, enemy.size * 0.35f))
+                    continue;
+                enemy.spellHitTokens[0] = m_spellToken;
+                Hurt(enemy, damage);
+                ++hits;
+            }
+            return hits;
+        }
+
         // Every area check may be repeated each frame as an explosion expands.
         // Hit tokens prevent a single projectile from damaging an enemy twice.
         int SpellAreaDamage(float x, float y, float radius,

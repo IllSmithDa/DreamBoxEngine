@@ -53,7 +53,7 @@ namespace DreamBox
             {SpellElement::Fire,2,"Ember Javelin","Piercing Line",
              "A hot spear cuts through a line","Flame trail",20,352,62,0.8f,27,SpellId::Count},
             {SpellElement::Fire,3,"Flame Wave","Cone",
-             "A broad rushing wall of flame","Push and ignite",30,384,74,1.2f,35,SpellId::Count},
+             "A broad rushing wall of flame","Push and ignite (status planned)",30,384,74,1.2f,35,SpellId::FlameWave},
             {SpellElement::Fire,4,"Cinderfall","Targeted Area",
              "An ember shower sweeps the ground","Repeated impact bursts",40,416,88,1.8f,44,SpellId::Count},
             {SpellElement::Fire,5,"Inferno Wall","Persistent Barrier",
@@ -81,7 +81,7 @@ namespace DreamBox
             {SpellElement::Frost,3,"Glacial Spear","Piercing Line",
              "A heavy ice lance pierces targets","Shatter fragments",30,360,46,1.2f,30,SpellId::Count},
             {SpellElement::Frost,4,"Frost Nova","Expanding Nova",
-             "An icy ring expands from the caster","Area slow",40,392,66,1.8f,39,SpellId::Count},
+             "An icy ring expands from the caster","Area slow (status planned)",40,392,66,1.8f,39,SpellId::FrostNova},
             {SpellElement::Frost,5,"Ice Barrage","Projectile Barrage",
              "Blades rain repeatedly on a zone","Repeated chill",50,424,84,2.6f,50,SpellId::Count},
             {SpellElement::Frost,6,"Crystal Prison","Targeted Field",
@@ -105,7 +105,7 @@ namespace DreamBox
             {SpellElement::Lightning,2,"Spark Lance","Rapid Projectile",
              "Charged bolts streak across the map","Repeat strike",20,400,28,0.5f,30,SpellId::Count},
             {SpellElement::Lightning,3,"Arc Lash","Sweeping Arc",
-             "An arc lashes across multiple foes","Short jump",30,440,42,0.8f,38,SpellId::Count},
+             "An arc lashes across multiple foes","Short jump (status planned)",30,440,42,0.8f,38,SpellId::ArcLash},
             {SpellElement::Lightning,4,"Forked Storm","Branching Line",
              "A bolt forks into several paths","Multi-target fork",40,480,60,1.3f,47,SpellId::Count},
             {SpellElement::Lightning,5,"Thunderburst","Impact Nova",
@@ -154,7 +154,13 @@ namespace DreamBox
                             x->effectSeconds <= prior->effectSeconds ||
                             x->manaCost <= prior->manaCost)
                             return false;
-                        if (x->playableId != SpellId::Count) return false;
+                        // Only the three selected experimental shapes can
+                        // be bound above tier one. Other rows remain previews.
+                        const SpellId expected =
+                            e == 0 && i == 2 ? SpellId::FlameWave :
+                            e == 1 && i == 3 ? SpellId::FrostNova :
+                            e == 2 && i == 2 ? SpellId::ArcLash : SpellId::Count;
+                        if (x->playableId != expected) return false;
                     }
                     else
                     {
