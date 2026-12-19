@@ -20,6 +20,8 @@
 #include "DreamBox/Enemies/EnemyRenderer.h"
 #include "DreamBox/Input/AbilityAimController.h"
 #include "DreamBox/Combat/AimPreviewRenderer.h"
+#include "DreamBox/Combat/CombatFeedback.h"
+#include "DreamBox/Combat/CombatHudRenderer.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -115,6 +117,8 @@ namespace DreamBox
         SkillSelection::Session().Reset();
         AbilityAimController::Session().Reset();
         SkillMenu::BeginSession(renderer, inventoryFontPath);
+        CombatFeedback::Session().Reset();
+        CombatHudRenderer::BeginSession(renderer, inventoryFontPath);
         SDL_Log("Phase16B Skills: initialized (K opens Skills & Abilities)");
         // The starter elemental trio is learned for this gameplay prototype.
         // Spellbook remains authoritative; skill selection only changes F.
@@ -313,10 +317,42 @@ namespace DreamBox
         // active exclusively in Play Test, not in the normal game mode.
         if (m_isPlaytest && input.IsKeyPressed(SDL_SCANCODE_F6))
         {
+            const int priorHp = PlayerVitals::Session().Health();
             if (PlayerVitals::Session().Damage(25))
+            {
+                CombatFeedback::Session().Post(
+                    "TEST HIT -" + std::to_string(priorHp - PlayerVitals::Session().Health()) + " HP",
+                    CombatNoticeTone::Danger, 1.15f);
                 SDL_Log("Play Test: F6 test damage, HP=%d/%d",
                     PlayerVitals::Session().Health(), PlayerVitals::MaxHealth);
+            }
         }
+
+        // Phase 17C: Quick-use potions use the SAME bag and resource pools as
+        // the inventory (H/M match its existing shortcuts). These are only
+        // processed during gameplay, never in a modal UI.
+        auto& feedback = CombatFeedback::Session();
+        auto& quickBag = ShopInteractionUI::Backpack();
+        if (input.IsKeyPressed(SDL_SCANCODE_H))
+        {
+            if (PlayerVitals::Session().Health() >= PlayerVitals::MaxHealth)
+                feedback.Post("HEALTH ALREADY FULL", CombatNoticeTone::Info);
+            else if (quickBag.Count(CatalogItemId::HealthPotion) <= 0)
+                feedback.Post("NO HEALTH POTIONS", CombatNoticeTone::Warning);
+            else if (PlayerVitals::Session().UseHealthPotion(quickBag))
+                feedback.Post("HEALTH +35 HP", CombatNoticeTone::Success);
+        }
+        if (input.IsKeyPressed(SDL_SCANCODE_M))
+        {
+            auto& mana = FireballSpellController::Session();
+            if (mana.Mana() >= FireballSpellController::MaxMana)
+                feedback.Post("MANA ALREADY FULL", CombatNoticeTone::Info);
+            else if (quickBag.Count(CatalogItemId::ManaPotion) <= 0)
+                feedback.Post("NO MANA POTIONS", CombatNoticeTone::Warning);
+            else if (mana.UseManaPotion(quickBag))
+                feedback.Post("MANA +45 MP", CombatNoticeTone::Success);
+        }
+        feedback.Update(deltaTime);
 
         // Advance visual effects only during normal gameplay.
         // Pause/inventory checks above return before this point.
@@ -459,7 +495,16 @@ namespace DreamBox
         enemies.Update(deltaTime,
             EnemyRect{playerHit.x,playerHit.y,playerHit.w,playerHit.h},
             enemySolid,
-            [](int amount){return PlayerVitals::Session().Damage(amount);});
+            [](int amount)
+            {
+                const int prior = PlayerVitals::Session().Health();
+                const bool damaged = PlayerVitals::Session().Damage(amount);
+                if (damaged)
+                    CombatFeedback::Session().Post(
+                        "HIT -" + std::to_string(prior - PlayerVitals::Session().Health()) + " HP",
+                        CombatNoticeTone::Danger, 1.15f);
+                return damaged;
+            });
 
         // The sword still uses the existing directional swing visual.
         // Damage is restricted to hostile enemies and occurs once per swing.
@@ -537,9 +582,14 @@ namespace DreamBox
                 elemental.ImpactRadius(),damage,i);
         }
 
-        if (input.IsKeyPressed(SDL_SCANCODE_F) &&
-            !fireball.Active() && !elemental.Active())
+        if (input.IsKeyPressed(SDL_SCANCODE_F))
         {
+            if (fireball.Active() || elemental.Active())
+            {
+                feedback.Post("SPELL STILL IN FLIGHT", CombatNoticeTone::Info, 0.9f);
+            }
+            else
+            {
             const SDL_FRect player = m_player.GetBounds();
             const FireballSpellController::Point center{
                 player.x + player.w * 0.5f,
@@ -572,10 +622,25 @@ namespace DreamBox
                 : elemental.Cast(selected,center,direction,learned,fireball,resolved);
             if (cast)
             {
+                feedback.Post("SPELL CAST  -" +
+                    std::to_string(resolved.stats.manaCost) + " MP",
+                    CombatNoticeTone::Success, 0.75f);
                 enemies.BeginSpellCast();
                 if (const auto* spell = SpellRegistry::Find(selected))
                     SDL_Log("%s cast: MP=%d/%d", spell->name.data(),
                         fireball.Mana(), FireballSpellController::MaxMana);
+            }
+            else if (!learned)
+                feedback.Post("SPELL NOT LEARNED", CombatNoticeTone::Warning);
+            else if (CombatFeedback::CannotAffordSpell(
+                         fireball.Mana(), resolved.stats.manaCost))
+                feedback.Post("NOT ENOUGH MANA  NEED " +
+                    std::to_string(resolved.stats.manaCost) + " MP",
+                    CombatNoticeTone::Warning);
+            else if (fireball.Cooldown() > 0.0f)
+                feedback.Post("SPELL ON COOLDOWN", CombatNoticeTone::Info, 0.9f);
+            else
+                feedback.Post("CANNOT CAST NOW", CombatNoticeTone::Info, 0.9f);
             }
         }
 
@@ -995,9 +1060,21 @@ namespace DreamBox
         }
 
         // Small selected-spell reminder; full skill selection is under K.
-        SkillMenu::RenderHud(renderer);
-        EnemyRenderer::RenderPlayerHealth(renderer,
-            PlayerVitals::Session().Health(),PlayerVitals::MaxHealth);
+        // Keep the combat bars visible only during ordinary gameplay,
+        // avoiding overlap with the existing inventory, shop and K menu.
+        if (m_overlayMode == OverlayMode::None && !SkillMenu::IsOpen() &&
+            !ShopInteractionUI::IsOpen() && !NpcDialogueController::IsOpen())
+        {
+            SkillMenu::RenderHud(renderer);
+            const SpellId selected = SkillSelection::Session().SelectedMagic();
+            const auto resolved = SpellSupportLoadout::Session().Resolve(selected);
+            CombatHudRenderer::Render(renderer,
+                PlayerVitals::Session().Health(), PlayerVitals::MaxHealth,
+                FireballSpellController::Session().Mana(), FireballSpellController::MaxMana,
+                ShopInteractionUI::Backpack().Count(CatalogItemId::HealthPotion),
+                ShopInteractionUI::Backpack().Count(CatalogItemId::ManaPotion),
+                resolved.stats.manaCost, CombatFeedback::Session());
+        }
 
         // ----------------------------------
         // Render gameplay overlays last

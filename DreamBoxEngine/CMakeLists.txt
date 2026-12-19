@@ -148,6 +148,8 @@ add_executable(
     include/DreamBox/Combat/FireballSpellController.h
     include/DreamBox/Combat/FireballRenderer.h
     include/DreamBox/Combat/AimPreviewRenderer.h
+    include/DreamBox/Combat/CombatFeedback.h
+    include/DreamBox/Combat/CombatHudRenderer.h
     include/DreamBox/Combat/ElementalProjectileController.h
     include/DreamBox/Combat/ElementalProjectileRenderer.h
     include/DreamBox/Input/AbilityAimController.h
@@ -928,4 +930,15 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17BAbilityAimTests.cpp")
     target_include_directories(Phase17BAbilityAimTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase17BAbilityAimTests COMMAND Phase17BAbilityAimTests)
+endif()
+
+# ==================================
+# Phase 17C: resource bar and feedback logic
+# ==================================
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17CCombatHudTests.cpp")
+    add_executable(Phase17CCombatHudTests
+        ../tests/Phase17CCombatHudTests.cpp)
+    target_include_directories(Phase17CCombatHudTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase17CCombatHudTests COMMAND Phase17CCombatHudTests)
 endif()
