@@ -13,7 +13,7 @@ namespace DreamBox
     class SpellRegistry final
     {
     public:
-        inline static constexpr std::array<SpellDefinition, 7> Catalog{{
+        inline static constexpr std::array<SpellDefinition, 10> Catalog{{
             {
                 SpellId::Fireball, "fireball", "FIREBALL",
                 "F: launches fire, traveling eight tiles before a fiery blast",
@@ -80,6 +80,38 @@ namespace DreamBox
                     SpellTag::ChainEligible,
                 SpellStatus::Shocked,
                 {38, 0.52f, 0.0f, 440.0f, 0.0f, 42.0f, 0.80f, 32.0f},
+                true
+            },
+            // Phase 17F: timed ground-area experiments; all three are
+            // target-position effects driven by the same shared MP pool.
+            {
+                SpellId::Cinderfall, "cinderfall", "CINDERFALL",
+                "Target an area for four consecutive burning impacts",
+                SpellElement::Fire, SpellForm::GroundArea,
+                SpellTag::Area | SpellTag::Impact | SpellTag::Persistent |
+                    SpellTag::Damage | SpellTag::Elemental,
+                SpellStatus::Burning,
+                {44, 0.90f, 0.0f, 416.0f, 0.0f, 88.0f, 1.80f, 27.0f},
+                true
+            },
+            {
+                SpellId::IceBarrage, "ice_barrage", "ICE BARRAGE",
+                "Rain five icy volleys over a targeted area",
+                SpellElement::Frost, SpellForm::GroundArea,
+                SpellTag::Area | SpellTag::Impact | SpellTag::Persistent |
+                    SpellTag::Damage | SpellTag::Elemental | SpellTag::ChillEligible,
+                SpellStatus::Chilled,
+                {50, 0.90f, 0.0f, 424.0f, 0.0f, 84.0f, 2.60f, 19.0f},
+                true
+            },
+            {
+                SpellId::Thunderburst, "thunderburst", "THUNDERBURST",
+                "Three concentric thunder shockwaves expand at the target",
+                SpellElement::Lightning, SpellForm::Nova,
+                SpellTag::Area | SpellTag::Impact | SpellTag::Damage |
+                    SpellTag::Elemental,
+                SpellStatus::Shocked,
+                {57, 1.10f, 0.0f, 520.0f, 0.0f, 82.0f, 1.90f, 45.0f},
                 true
             }
         }};

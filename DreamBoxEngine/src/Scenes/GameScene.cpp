@@ -24,6 +24,8 @@
 #include "DreamBox/Combat/CombatHudRenderer.h"
 #include "DreamBox/Combat/ConceptAreaSpellController.h"
 #include "DreamBox/Combat/ConceptAreaSpellRenderer.h"
+#include "DreamBox/Combat/AdvancedConceptSpellController.h"
+#include "DreamBox/Combat/AdvancedConceptSpellRenderer.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -117,6 +119,7 @@ namespace DreamBox
         FireballSpellController::Session().Reset();
         ElementalProjectileController::Session().Reset();
         ConceptAreaSpellController::Session().Reset();
+        AdvancedConceptSpellController::Session().Reset();
         SkillSelection::Session().Reset();
         AbilityAimController::Session().Reset();
         SkillMenu::BeginSession(renderer, inventoryFontPath);
@@ -132,6 +135,9 @@ namespace DreamBox
         ShopInteractionUI::MutableSpells().Learn(SpellId::FlameWave);
         ShopInteractionUI::MutableSpells().Learn(SpellId::FrostNova);
         ShopInteractionUI::MutableSpells().Learn(SpellId::ArcLash);
+        ShopInteractionUI::MutableSpells().Learn(SpellId::Cinderfall);
+        ShopInteractionUI::MutableSpells().Learn(SpellId::IceBarrage);
+        ShopInteractionUI::MutableSpells().Learn(SpellId::Thunderburst);
 
 
         std::string texturePath =
@@ -550,6 +556,7 @@ namespace DreamBox
         auto& fireball = FireballSpellController::Session();
         auto& elemental = ElementalProjectileController::Session();
         auto& concepts = ConceptAreaSpellController::Session();
+        auto& advanced = AdvancedConceptSpellController::Session();
         const auto projectileBlocked = [this, &enemies](
             const FireballSpellController::Rect& candidate)
         {
@@ -570,6 +577,20 @@ namespace DreamBox
         fireball.Update(deltaTime, projectileBlocked);
         elemental.Update(deltaTime, projectileBlocked);
         concepts.Update(deltaTime);
+        advanced.Update(deltaTime);
+        // Each scheduled impact is its own attack token. Repeated pulses
+        // can damage the same Slime again, but never more than once per pulse.
+        AdvancedConceptSpellController::Pulse pulse;
+        while (advanced.PopPulse(pulse))
+        {
+            enemies.BeginSpellCast();
+            enemies.SpellShapeDamage(pulse.damage,
+                [pulse](float x, float y, float hitRadius)
+                {
+                    return AdvancedConceptSpellController::PulseHits(
+                        pulse, x, y, hitRadius);
+                });
+        }
         if (concepts.Active())
         {
             // Shape-aware area damage; one hit per Slime per cast, not frame.
@@ -602,7 +623,8 @@ namespace DreamBox
 
         if (input.IsKeyPressed(SDL_SCANCODE_F))
         {
-            if (fireball.Active() || elemental.Active() || concepts.Active())
+            if (fireball.Active() || elemental.Active() || concepts.Active() ||
+                advanced.Active())
             {
                 feedback.Post("SPELL STILL IN FLIGHT", CombatNoticeTone::Info, 0.9f);
             }
@@ -636,7 +658,45 @@ namespace DreamBox
             // K > Magic > Supports apply to the NEXT spell cast.
             const auto resolved = SpellSupportLoadout::Session().Resolve(selected);
             bool cast = false;
-            if (ConceptAreaSpellController::Supports(selected))
+            if (AdvancedConceptSpellController::Supports(selected))
+            {
+                // Targeted area spells use the same pointer/fallback aim as
+                // the existing projectiles, but can be placed at mouse range.
+                // Probe along the ray, so ground-targeted effects do not land
+                // behind walls or world props.
+                float desiredDistance = aim.usesPointer
+                    ? (aim.target.x - center.x) * direction.x +
+                      (aim.target.y - center.y) * direction.y
+                    : resolved.stats.maxRange * 0.60f;
+                desiredDistance = std::clamp(desiredDistance, 0.0f,
+                    resolved.stats.maxRange);
+                float clearDistance = desiredDistance;
+                const float worldW = static_cast<float>(
+                    Tilemap::Columns * Tilemap::TileSize);
+                const float worldH = static_cast<float>(
+                    Tilemap::Rows * Tilemap::TileSize);
+                for (float step = 8.0f; step <= desiredDistance; step += 8.0f)
+                {
+                    const SDL_FRect hit{
+                        center.x + direction.x * step - 4.0f,
+                        center.y + direction.y * step - 4.0f, 8.0f, 8.0f};
+                    if (hit.x < 0.0f || hit.y < 0.0f ||
+                        hit.x + hit.w > worldW || hit.y + hit.h > worldH ||
+                        m_tilemap.CollidesWithWall(hit) ||
+                        m_interactions.CollidesWithSolid(hit) ||
+                        WorldObjectPhysics::CollidesWithSolid(hit))
+                    {
+                        clearDistance = std::max(0.0f, step - 8.0f);
+                        break;
+                    }
+                }
+                const FireballSpellController::Point target{
+                    center.x + direction.x * clearDistance,
+                    center.y + direction.y * clearDistance};
+                cast = advanced.Cast(selected, center, direction, target,
+                    learned, resolved, fireball, clearDistance);
+            }
+            else if (ConceptAreaSpellController::Supports(selected))
             {
                 // Clip forward-moving area effects against WORLD solids,
                 // not enemies; Frost Nova is centered on the caster.
@@ -1017,6 +1077,8 @@ namespace DreamBox
             ElementalProjectileController::Session());
         ConceptAreaSpellRenderer::Render(renderer,
             ConceptAreaSpellController::Session());
+        AdvancedConceptSpellRenderer::Render(renderer,
+            AdvancedConceptSpellController::Session());
 
         if (m_showCollisionBounds)
         {
@@ -1107,7 +1169,13 @@ namespace DreamBox
             const SpellId selected = SkillSelection::Session().SelectedMagic();
             const auto resolved = SpellSupportLoadout::Session().Resolve(selected);
             const auto target = AbilityAimController::Session().Resolve(center, fallback);
-            if (ConceptAreaSpellController::Supports(selected))
+            if (AdvancedConceptSpellController::Supports(selected))
+                AdvancedConceptSpellRenderer::RenderPreview(renderer,selected,
+                    {center.x,center.y},
+                    {target.direction.x,target.direction.y},
+                    {target.target.x,target.target.y},target.usesPointer,
+                    resolved);
+            else if (ConceptAreaSpellController::Supports(selected))
                 ConceptAreaSpellRenderer::RenderPreview(renderer, selected,
                     {center.x, center.y},
                     {target.direction.x, target.direction.y}, resolved);

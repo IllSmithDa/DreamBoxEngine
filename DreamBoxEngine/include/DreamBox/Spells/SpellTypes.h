@@ -17,7 +17,11 @@ namespace DreamBox
         FlameWave = 4,
         FrostNova = 5,
         ArcLash = 6,
-        Count = 7
+        // Phase 17F: append only; never renumber persisted IDs.
+        Cinderfall = 7,
+        IceBarrage = 8,
+        Thunderburst = 9,
+        Count = 10
     };
 
     // Element and delivery are independent axes. A new element can reuse an

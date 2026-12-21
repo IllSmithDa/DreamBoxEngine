@@ -152,6 +152,8 @@ add_executable(
     include/DreamBox/Combat/CombatHudRenderer.h
     include/DreamBox/Combat/ConceptAreaSpellController.h
     include/DreamBox/Combat/ConceptAreaSpellRenderer.h
+    include/DreamBox/Combat/AdvancedConceptSpellController.h
+    include/DreamBox/Combat/AdvancedConceptSpellRenderer.h
     include/DreamBox/Combat/ElementalProjectileController.h
     include/DreamBox/Combat/ElementalProjectileRenderer.h
     include/DreamBox/Input/AbilityAimController.h
@@ -952,4 +954,16 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17EConceptSpellsTests.cpp")
     target_include_directories(Phase17EConceptSpellsTests PRIVATE
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase17EConceptSpellsTests COMMAND Phase17EConceptSpellsTests)
+endif()
+
+# ----------------------------------
+# Phase 17F: three timed, ground-targeted elemental spells
+# ----------------------------------
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17FAdvancedConceptSpellsTests.cpp")
+    add_executable(Phase17FAdvancedConceptSpellsTests
+        ../tests/Phase17FAdvancedConceptSpellsTests.cpp)
+    target_include_directories(Phase17FAdvancedConceptSpellsTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase17FAdvancedConceptSpellsTests
+        COMMAND Phase17FAdvancedConceptSpellsTests)
 endif()

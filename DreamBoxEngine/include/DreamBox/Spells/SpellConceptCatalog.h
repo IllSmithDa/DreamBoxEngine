@@ -55,7 +55,7 @@ namespace DreamBox
             {SpellElement::Fire,3,"Flame Wave","Cone",
              "A broad rushing wall of flame","Push and ignite (status planned)",30,384,74,1.2f,35,SpellId::FlameWave},
             {SpellElement::Fire,4,"Cinderfall","Targeted Area",
-             "An ember shower sweeps the ground","Repeated impact bursts",40,416,88,1.8f,44,SpellId::Count},
+             "An ember shower sweeps the ground","Repeated impact bursts",40,416,88,1.8f,44,SpellId::Cinderfall},
             {SpellElement::Fire,5,"Inferno Wall","Persistent Barrier",
              "A long wall of burning ground","Zone denial",50,448,104,2.5f,55,SpellId::Count},
             {SpellElement::Fire,6,"Phoenix Rush","Dash + Trail",
@@ -83,7 +83,7 @@ namespace DreamBox
             {SpellElement::Frost,4,"Frost Nova","Expanding Nova",
              "An icy ring expands from the caster","Area slow (status planned)",40,392,66,1.8f,39,SpellId::FrostNova},
             {SpellElement::Frost,5,"Ice Barrage","Projectile Barrage",
-             "Blades rain repeatedly on a zone","Repeated chill",50,424,84,2.6f,50,SpellId::Count},
+             "Blades rain repeatedly on a zone","Repeated chill",50,424,84,2.6f,50,SpellId::IceBarrage},
             {SpellElement::Frost,6,"Crystal Prison","Targeted Field",
              "A crystal cage traps a target zone","Temporary bind",60,456,108,3.6f,62,SpellId::Count},
             {SpellElement::Frost,7,"Blizzard","Persistent Storm",
@@ -109,7 +109,7 @@ namespace DreamBox
             {SpellElement::Lightning,4,"Forked Storm","Branching Line",
              "A bolt forks into several paths","Multi-target fork",40,480,60,1.3f,47,SpellId::Count},
             {SpellElement::Lightning,5,"Thunderburst","Impact Nova",
-             "A thunderclap expands on impact","Staggering shockwave",50,520,82,1.9f,57,SpellId::Count},
+             "A thunderclap expands on impact","Staggering shockwave",50,520,82,1.9f,57,SpellId::Thunderburst},
             {SpellElement::Lightning,6,"Chain Surge","Chaining Burst",
              "A surge leaps repeatedly between foes","Long chain",60,560,108,2.7f,69,SpellId::Count},
             {SpellElement::Lightning,7,"Storm Cage","Persistent Field",
@@ -154,12 +154,16 @@ namespace DreamBox
                             x->effectSeconds <= prior->effectSeconds ||
                             x->manaCost <= prior->manaCost)
                             return false;
-                        // Only the three selected experimental shapes can
-                        // be bound above tier one. Other rows remain previews.
+                        // Only the six explicitly implemented concepts are
+                        // bindable above tier one. All other rows are previews.
                         const SpellId expected =
                             e == 0 && i == 2 ? SpellId::FlameWave :
+                            e == 0 && i == 3 ? SpellId::Cinderfall :
                             e == 1 && i == 3 ? SpellId::FrostNova :
-                            e == 2 && i == 2 ? SpellId::ArcLash : SpellId::Count;
+                            e == 1 && i == 4 ? SpellId::IceBarrage :
+                            e == 2 && i == 2 ? SpellId::ArcLash :
+                            e == 2 && i == 4 ? SpellId::Thunderburst :
+                            SpellId::Count;
                         if (x->playableId != expected) return false;
                     }
                     else

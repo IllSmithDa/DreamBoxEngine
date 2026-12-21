@@ -20,7 +20,7 @@
 namespace DreamBox
 {
     // Phase 16C: browsable 10-tier elemental design previews in the existing
-    // unified K menu. Three extra non-projectile experiments can now be cast.
+    // unified K menu. Six extra non-projectile experiments can now be cast.
     // All remaining concepts are still previews.
     class SkillMenu final
     {
@@ -216,7 +216,7 @@ namespace DreamBox
             Border(renderer,Panel,102,135,165);
             Fill(renderer,{Panel.x,Panel.y,Panel.w,8},71,124,173);
             Label(0,"SKILLS & ABILITIES",23,512,54);
-            Label(1,"Browse 30 spells; three experimental area spells are now playable.",
+            Label(1,"Browse 30 spells; nine are playable, others are previews.",
                   10.5f,512,90);
             Fill(renderer,CloseButton,58,77,99);
             Border(renderer,CloseButton,132,163,187);
