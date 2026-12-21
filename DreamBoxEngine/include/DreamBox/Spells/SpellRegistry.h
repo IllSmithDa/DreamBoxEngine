@@ -13,7 +13,7 @@ namespace DreamBox
     class SpellRegistry final
     {
     public:
-        inline static constexpr std::array<SpellDefinition, 10> Catalog{{
+        inline static constexpr std::array<SpellDefinition, 13> Catalog{{
             {
                 SpellId::Fireball, "fireball", "FIREBALL",
                 "F: launches fire, traveling eight tiles before a fiery blast",
@@ -112,6 +112,37 @@ namespace DreamBox
                     SpellTag::Elemental,
                 SpellStatus::Shocked,
                 {57, 1.10f, 0.0f, 520.0f, 0.0f, 82.0f, 1.90f, 45.0f},
+                true
+            },
+            // Phase 17G: persistent zone, crowd control, and chaining.
+            {
+                SpellId::InfernoWall, "inferno_wall", "INFERNO WALL",
+                "A burning line at the aimed position, dealing damage in waves",
+                SpellElement::Fire, SpellForm::Barrier,
+                SpellTag::Area | SpellTag::Persistent | SpellTag::Damage |
+                    SpellTag::Elemental,
+                SpellStatus::Burning,
+                {55, 1.25f, 0.0f, 448.0f, 0.0f, 104.0f, 2.50f, 30.0f},
+                true
+            },
+            {
+                SpellId::CrystalPrison, "crystal_prison", "CRYSTAL PRISON",
+                "A circular crystal trap immobilizes Slimes temporarily",
+                SpellElement::Frost, SpellForm::GroundArea,
+                SpellTag::Area | SpellTag::Persistent | SpellTag::Damage |
+                    SpellTag::Elemental | SpellTag::ChillEligible,
+                SpellStatus::Chilled,
+                {62, 1.40f, 0.0f, 456.0f, 0.0f, 108.0f, 3.60f, 48.0f},
+                true
+            },
+            {
+                SpellId::ChainSurge, "chain_surge", "CHAIN SURGE",
+                "A powerful bolt leaps between up to four nearby Slimes",
+                SpellElement::Lightning, SpellForm::Beam,
+                SpellTag::Area | SpellTag::Impact | SpellTag::Damage |
+                    SpellTag::Elemental | SpellTag::ChainEligible,
+                SpellStatus::Shocked,
+                {69, 1.35f, 0.0f, 560.0f, 0.0f, 108.0f, 2.70f, 48.0f},
                 true
             }
         }};

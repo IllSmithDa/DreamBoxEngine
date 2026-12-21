@@ -57,7 +57,7 @@ namespace DreamBox
             {SpellElement::Fire,4,"Cinderfall","Targeted Area",
              "An ember shower sweeps the ground","Repeated impact bursts",40,416,88,1.8f,44,SpellId::Cinderfall},
             {SpellElement::Fire,5,"Inferno Wall","Persistent Barrier",
-             "A long wall of burning ground","Zone denial",50,448,104,2.5f,55,SpellId::Count},
+             "A long wall of burning ground","Zone denial",50,448,104,2.5f,55,SpellId::InfernoWall},
             {SpellElement::Fire,6,"Phoenix Rush","Dash + Trail",
              "Dash forward in blazing wings","Rebirth pulse",60,480,122,3.2f,66,SpellId::Count},
             {SpellElement::Fire,7,"Magma Eruption","Ground Bursts",
@@ -85,7 +85,7 @@ namespace DreamBox
             {SpellElement::Frost,5,"Ice Barrage","Projectile Barrage",
              "Blades rain repeatedly on a zone","Repeated chill",50,424,84,2.6f,50,SpellId::IceBarrage},
             {SpellElement::Frost,6,"Crystal Prison","Targeted Field",
-             "A crystal cage traps a target zone","Temporary bind",60,456,108,3.6f,62,SpellId::Count},
+             "A crystal cage traps a target zone","Temporary bind",60,456,108,3.6f,62,SpellId::CrystalPrison},
             {SpellElement::Frost,7,"Blizzard","Persistent Storm",
              "Snow and blades cover a battlefield","Layered freeze",70,488,132,4.8f,75,SpellId::Count},
             {SpellElement::Frost,8,"Glacier Rampart","Barrier + Spikes",
@@ -111,7 +111,7 @@ namespace DreamBox
             {SpellElement::Lightning,5,"Thunderburst","Impact Nova",
              "A thunderclap expands on impact","Staggering shockwave",50,520,82,1.9f,57,SpellId::Thunderburst},
             {SpellElement::Lightning,6,"Chain Surge","Chaining Burst",
-             "A surge leaps repeatedly between foes","Long chain",60,560,108,2.7f,69,SpellId::Count},
+             "A surge leaps repeatedly between foes","Long chain",60,560,108,2.7f,69,SpellId::ChainSurge},
             {SpellElement::Lightning,7,"Storm Cage","Persistent Field",
              "An electric cage pulses over a zone","Repeated discharges",70,600,136,3.7f,82,SpellId::Count},
             {SpellElement::Lightning,8,"Tempest Crown","Orbiting Storm",
@@ -159,10 +159,13 @@ namespace DreamBox
                         const SpellId expected =
                             e == 0 && i == 2 ? SpellId::FlameWave :
                             e == 0 && i == 3 ? SpellId::Cinderfall :
+                            e == 0 && i == 4 ? SpellId::InfernoWall :
                             e == 1 && i == 3 ? SpellId::FrostNova :
                             e == 1 && i == 4 ? SpellId::IceBarrage :
+                            e == 1 && i == 5 ? SpellId::CrystalPrison :
                             e == 2 && i == 2 ? SpellId::ArcLash :
                             e == 2 && i == 4 ? SpellId::Thunderburst :
+                            e == 2 && i == 5 ? SpellId::ChainSurge :
                             SpellId::Count;
                         if (x->playableId != expected) return false;
                     }

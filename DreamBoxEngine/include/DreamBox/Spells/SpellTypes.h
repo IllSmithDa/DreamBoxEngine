@@ -21,7 +21,11 @@ namespace DreamBox
         Cinderfall = 7,
         IceBarrage = 8,
         Thunderburst = 9,
-        Count = 10
+        // Phase 17G: preserve all earlier IDs; append the next three.
+        InfernoWall = 10,
+        CrystalPrison = 11,
+        ChainSurge = 12,
+        Count = 13
     };
 
     // Element and delivery are independent axes. A new element can reuse an

@@ -216,7 +216,7 @@ namespace DreamBox
             Border(renderer,Panel,102,135,165);
             Fill(renderer,{Panel.x,Panel.y,Panel.w,8},71,124,173);
             Label(0,"SKILLS & ABILITIES",23,512,54);
-            Label(1,"Browse 30 spells; nine are playable, others are previews.",
+            Label(1,"Browse 30 spells; twelve are playable, others are previews.",
                   10.5f,512,90);
             Fill(renderer,CloseButton,58,77,99);
             Border(renderer,CloseButton,132,163,187);

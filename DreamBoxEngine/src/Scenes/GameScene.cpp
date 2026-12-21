@@ -26,6 +26,8 @@
 #include "DreamBox/Combat/ConceptAreaSpellRenderer.h"
 #include "DreamBox/Combat/AdvancedConceptSpellController.h"
 #include "DreamBox/Combat/AdvancedConceptSpellRenderer.h"
+#include "DreamBox/Combat/BattlefieldSpellController.h"
+#include "DreamBox/Combat/BattlefieldSpellRenderer.h"
 #include <SDL3/SDL_filesystem.h>
 #include <string>
 #include <cmath>
@@ -120,6 +122,7 @@ namespace DreamBox
         ElementalProjectileController::Session().Reset();
         ConceptAreaSpellController::Session().Reset();
         AdvancedConceptSpellController::Session().Reset();
+        BattlefieldSpellController::Session().Reset();
         SkillSelection::Session().Reset();
         AbilityAimController::Session().Reset();
         SkillMenu::BeginSession(renderer, inventoryFontPath);
@@ -138,6 +141,9 @@ namespace DreamBox
         ShopInteractionUI::MutableSpells().Learn(SpellId::Cinderfall);
         ShopInteractionUI::MutableSpells().Learn(SpellId::IceBarrage);
         ShopInteractionUI::MutableSpells().Learn(SpellId::Thunderburst);
+        ShopInteractionUI::MutableSpells().Learn(SpellId::InfernoWall);
+        ShopInteractionUI::MutableSpells().Learn(SpellId::CrystalPrison);
+        ShopInteractionUI::MutableSpells().Learn(SpellId::ChainSurge);
 
 
         std::string texturePath =
@@ -557,6 +563,7 @@ namespace DreamBox
         auto& elemental = ElementalProjectileController::Session();
         auto& concepts = ConceptAreaSpellController::Session();
         auto& advanced = AdvancedConceptSpellController::Session();
+        auto& battlefield = BattlefieldSpellController::Session();
         const auto projectileBlocked = [this, &enemies](
             const FireballSpellController::Rect& candidate)
         {
@@ -578,6 +585,45 @@ namespace DreamBox
         elemental.Update(deltaTime, projectileBlocked);
         concepts.Update(deltaTime);
         advanced.Update(deltaTime);
+        battlefield.Update(deltaTime);
+        BattlefieldSpellController::Pulse battlefieldPulse;
+        while (battlefield.PopPulse(battlefieldPulse))
+        {
+            switch (battlefieldPulse.pattern)
+            {
+            case BattlefieldSpellController::Pattern::InfernoWall:
+                enemies.BeginSpellCast();
+                enemies.SpellShapeDamage(battlefieldPulse.damage,
+                    [battlefieldPulse](float x,float y,float hitRadius)
+                    {
+                        return BattlefieldSpellController::WallHits(
+                            battlefieldPulse,x,y,hitRadius);
+                    });
+                break;
+            case BattlefieldSpellController::Pattern::CrystalPrison:
+                // Temporary immobilization is gameplay state, not a visual
+                // illusion: slimes cannot pursue until the root expires.
+                enemies.RootInArea(battlefieldPulse.center.x,
+                    battlefieldPulse.center.y,battlefieldPulse.radius,2.80f);
+                enemies.BeginSpellCast();
+                enemies.SpellShapeDamage(battlefieldPulse.damage,
+                    [battlefieldPulse](float x,float y,float hitRadius)
+                    {
+                        return BattlefieldSpellController::PrisonHits(
+                            battlefieldPulse,x,y,hitRadius);
+                    });
+                break;
+            case BattlefieldSpellController::Pattern::ChainSurge:
+            {
+                const auto chain = enemies.ChainDamage(
+                    battlefieldPulse.center.x,battlefieldPulse.center.y,
+                    battlefieldPulse.radius,120.0f,4,battlefieldPulse.damage);
+                battlefield.RecordChain(chain.points,chain.count);
+                break;
+            }
+            default: break;
+            }
+        }
         // Each scheduled impact is its own attack token. Repeated pulses
         // can damage the same Slime again, but never more than once per pulse.
         AdvancedConceptSpellController::Pulse pulse;
@@ -624,7 +670,7 @@ namespace DreamBox
         if (input.IsKeyPressed(SDL_SCANCODE_F))
         {
             if (fireball.Active() || elemental.Active() || concepts.Active() ||
-                advanced.Active())
+                advanced.Active() || battlefield.Active())
             {
                 feedback.Post("SPELL STILL IN FLIGHT", CombatNoticeTone::Info, 0.9f);
             }
@@ -658,7 +704,8 @@ namespace DreamBox
             // K > Magic > Supports apply to the NEXT spell cast.
             const auto resolved = SpellSupportLoadout::Session().Resolve(selected);
             bool cast = false;
-            if (AdvancedConceptSpellController::Supports(selected))
+            if (AdvancedConceptSpellController::Supports(selected) ||
+                BattlefieldSpellController::Supports(selected))
             {
                 // Targeted area spells use the same pointer/fallback aim as
                 // the existing projectiles, but can be placed at mouse range.
@@ -693,8 +740,12 @@ namespace DreamBox
                 const FireballSpellController::Point target{
                     center.x + direction.x * clearDistance,
                     center.y + direction.y * clearDistance};
-                cast = advanced.Cast(selected, center, direction, target,
-                    learned, resolved, fireball, clearDistance);
+                if (BattlefieldSpellController::Supports(selected))
+                    cast = battlefield.Cast(selected,center,direction,target,
+                        learned,resolved,fireball,clearDistance);
+                else
+                    cast = advanced.Cast(selected,center,direction,target,
+                        learned,resolved,fireball,clearDistance);
             }
             else if (ConceptAreaSpellController::Supports(selected))
             {
@@ -1079,6 +1130,8 @@ namespace DreamBox
             ConceptAreaSpellController::Session());
         AdvancedConceptSpellRenderer::Render(renderer,
             AdvancedConceptSpellController::Session());
+        BattlefieldSpellRenderer::Render(renderer,
+            BattlefieldSpellController::Session());
 
         if (m_showCollisionBounds)
         {
@@ -1169,7 +1222,13 @@ namespace DreamBox
             const SpellId selected = SkillSelection::Session().SelectedMagic();
             const auto resolved = SpellSupportLoadout::Session().Resolve(selected);
             const auto target = AbilityAimController::Session().Resolve(center, fallback);
-            if (AdvancedConceptSpellController::Supports(selected))
+            if (BattlefieldSpellController::Supports(selected))
+                BattlefieldSpellRenderer::RenderPreview(renderer,selected,
+                    {center.x,center.y},
+                    {target.direction.x,target.direction.y},
+                    {target.target.x,target.target.y},target.usesPointer,
+                    resolved);
+            else if (AdvancedConceptSpellController::Supports(selected))
                 AdvancedConceptSpellRenderer::RenderPreview(renderer,selected,
                     {center.x,center.y},
                     {target.direction.x,target.direction.y},

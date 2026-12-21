@@ -154,6 +154,8 @@ add_executable(
     include/DreamBox/Combat/ConceptAreaSpellRenderer.h
     include/DreamBox/Combat/AdvancedConceptSpellController.h
     include/DreamBox/Combat/AdvancedConceptSpellRenderer.h
+    include/DreamBox/Combat/BattlefieldSpellController.h
+    include/DreamBox/Combat/BattlefieldSpellRenderer.h
     include/DreamBox/Combat/ElementalProjectileController.h
     include/DreamBox/Combat/ElementalProjectileRenderer.h
     include/DreamBox/Input/AbilityAimController.h
@@ -966,4 +968,14 @@ if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17FAdvancedConceptSpellsTes
         "${CMAKE_CURRENT_SOURCE_DIR}/include")
     add_test(NAME Phase17FAdvancedConceptSpellsTests
         COMMAND Phase17FAdvancedConceptSpellsTests)
+endif()
+
+# Phase 17G: persistent wall, temporary root, and deterministic chain spell.
+if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../tests/Phase17GBattlefieldSpellTests.cpp")
+    add_executable(Phase17GBattlefieldSpellTests
+        ../tests/Phase17GBattlefieldSpellTests.cpp)
+    target_include_directories(Phase17GBattlefieldSpellTests PRIVATE
+        "${CMAKE_CURRENT_SOURCE_DIR}/include")
+    add_test(NAME Phase17GBattlefieldSpellTests
+        COMMAND Phase17GBattlefieldSpellTests)
 endif()

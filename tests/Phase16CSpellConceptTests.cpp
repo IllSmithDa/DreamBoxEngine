@@ -33,6 +33,9 @@ int main()
     book.Learn(SpellId::Cinderfall);
     book.Learn(SpellId::IceBarrage);
     book.Learn(SpellId::Thunderburst);
+    book.Learn(SpellId::InfernoWall);
+    book.Learn(SpellId::CrystalPrison);
+    book.Learn(SpellId::ChainSurge);
     auto& selected=SkillSelection::Session();
     selected.Reset();
     Check(SpellConceptCatalog::At(SpellElement::None,0)==nullptr,"No unknown school");
@@ -58,11 +61,14 @@ int main()
                 Check(c->manaCost>p->manaCost,"Cost grows");
                 const auto expected = element==SpellElement::Fire && i==2
                      ? SpellId::FlameWave : element==SpellElement::Fire && i==3
-                     ? SpellId::Cinderfall : element==SpellElement::Frost && i==3
+                     ? SpellId::Cinderfall : element==SpellElement::Fire && i==4
+                     ? SpellId::InfernoWall : element==SpellElement::Frost && i==3
                      ? SpellId::FrostNova : element==SpellElement::Frost && i==4
-                     ? SpellId::IceBarrage : element==SpellElement::Lightning && i==2
+                     ? SpellId::IceBarrage : element==SpellElement::Frost && i==5
+                     ? SpellId::CrystalPrison : element==SpellElement::Lightning && i==2
                      ? SpellId::ArcLash : element==SpellElement::Lightning && i==4
-                     ? SpellId::Thunderburst : SpellId::Count;
+                     ? SpellId::Thunderburst : element==SpellElement::Lightning && i==5
+                     ? SpellId::ChainSurge : SpellId::Count;
                 Check(c->playableId==expected,"Only selected concept experiments are castable");
                 if (expected != SpellId::Count)
                 {

@@ -28,6 +28,7 @@ namespace DreamBox
         float hurtFlash = 0.0f;
         float deathTime = 0.0f;
         float animationTime = 0.0f;
+        float rootRemaining = 0.0f; // Phase 17G: temporary crystal immobilization
         std::array<std::uint64_t, 3> spellHitTokens{};
 
         bool Alive() const noexcept { return health > 0; }
@@ -123,11 +124,13 @@ namespace DreamBox
                     continue;
                 }
                 enemy.attackCooldown = std::max(0.0f, enemy.attackCooldown - dt);
+                const bool rooted = enemy.rootRemaining > 0.0f;
+                enemy.rootRemaining = std::max(0.0f, enemy.rootRemaining - dt);
                 const float dx = px - enemy.x, dy = py - enemy.y;
                 const float distance = std::sqrt(dx * dx + dy * dy);
                 if (distance > SightRange || distance < 0.001f) continue;
 
-                if (distance > AttackRange)
+                if (distance > AttackRange && !rooted)
                 {
                     const float step = std::min(SlimeSpeed * dt,
                         std::max(0.0f, distance - AttackRange + 1.0f));
@@ -149,6 +152,77 @@ namespace DreamBox
                         enemy.attackCooldown = ContactCooldown;
                 }
             }
+        }
+
+        // Freeze only living enemies already inside the target field.
+        // Rooting stops pursuit, not their existing contact-attack logic.
+        int RootInArea(float x, float y, float radius, float seconds)
+        {
+            if (radius <= 0.0f || seconds <= 0.0f) return 0;
+            int affected = 0;
+            for (auto& enemy : m_enemies)
+            {
+                const float dx = enemy.x-x, dy = enemy.y-y;
+                const float reach = radius + enemy.size * 0.35f;
+                if (enemy.Alive() && dx*dx + dy*dy <= reach*reach)
+                {
+                    enemy.rootRemaining = std::max(enemy.rootRemaining, seconds);
+                    ++affected;
+                }
+            }
+            return affected;
+        }
+
+        struct ChainPoint { float x = 0, y = 0; };
+        struct ChainResult
+        {
+            std::array<ChainPoint, 5> points{};
+            int count = 0;
+        };
+
+        // Acquire the closest Slime to the cursor, then jump to each nearest
+        // NEW living Slime in range. Each enemy is damaged at most once per
+        // cast, and the returned points drive the visible lightning arcs.
+        ChainResult ChainDamage(float x, float y, float acquireRadius,
+                                float jumpRange, int maxTargets, int baseDamage)
+        {
+            ChainResult result{};
+            if (acquireRadius <= 0 || jumpRange <= 0 || baseDamage <= 0 ||
+                maxTargets <= 0) return result;
+            const int limit = std::min(maxTargets,
+                static_cast<int>(result.points.size()));
+            std::vector<bool> struck(m_enemies.size(), false);
+            float px = x, py = y;
+            float maxDistance = acquireRadius;
+            for (int hop = 0; hop < limit; ++hop)
+            {
+                std::size_t nearest = m_enemies.size();
+                float closestSq = maxDistance * maxDistance;
+                for (std::size_t i = 0; i < m_enemies.size(); ++i)
+                {
+                    const auto& e = m_enemies[i];
+                    if (!e.Alive() || struck[i]) continue;
+                    const float dx = e.x-px, dy = e.y-py;
+                    const float sq = dx*dx + dy*dy;
+                    if (sq <= closestSq)
+                    {
+                        nearest = i;
+                        closestSq = sq;
+                    }
+                }
+                if (nearest == m_enemies.size()) break;
+                auto& enemy = m_enemies[nearest];
+                struck[nearest] = true;
+                px = enemy.x;
+                py = enemy.y;
+                result.points[result.count++] = {px,py};
+                // Damage decreases slightly with distance through the chain.
+                const int damage = std::max(1,
+                    baseDamage * (100 - 15 * hop) / 100);
+                Hurt(enemy, damage);
+                maxDistance = jumpRange;
+            }
+            return result;
         }
 
         // One sword hit per successful swing, using a short forward arc.

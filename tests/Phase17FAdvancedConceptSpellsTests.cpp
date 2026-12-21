@@ -22,14 +22,14 @@ int main()
 {
     static_assert(SpellRegistry::Valid());
     static_assert(SpellConceptCatalog::Valid());
-    static_assert(SpellRegistry::CountFor(SpellElement::Fire)==3);
-    static_assert(SpellRegistry::CountFor(SpellElement::Frost)==3);
-    static_assert(SpellRegistry::CountFor(SpellElement::Lightning)==3);
+    static_assert(SpellRegistry::CountFor(SpellElement::Fire)==4);
+    static_assert(SpellRegistry::CountFor(SpellElement::Frost)==4);
+    static_assert(SpellRegistry::CountFor(SpellElement::Lightning)==4);
     static_assert(static_cast<int>(SpellId::ArcLash)==6);
     static_assert(static_cast<int>(SpellId::Cinderfall)==7);
     static_assert(static_cast<int>(SpellId::IceBarrage)==8);
     static_assert(static_cast<int>(SpellId::Thunderburst)==9);
-    static_assert(SpellRegistry::Catalog.size()==10);
+    static_assert(SpellRegistry::Catalog.size()==13);
     Check(SpellRegistry::Find(SpellId::Firebolt)==SpellRegistry::Find(SpellId::Fireball),
           "Firebolt alias survives");
     Check(SpellConceptCatalog::TotalConcepts==30,"Same 30 concepts");

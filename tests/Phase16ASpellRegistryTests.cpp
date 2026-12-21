@@ -28,9 +28,9 @@ static bool Near(float a, float b)
 static_assert(SpellRegistry::Valid());
 static_assert(SpellRegistry::Find(SpellId::Firebolt) ==
               SpellRegistry::Find(SpellId::Fireball));
-static_assert(SpellRegistry::CountFor(SpellElement::Fire) == 3);
-static_assert(SpellRegistry::CountFor(SpellElement::Frost) == 3);
-static_assert(SpellRegistry::CountFor(SpellElement::Lightning) == 3);
+static_assert(SpellRegistry::CountFor(SpellElement::Fire) == 4);
+static_assert(SpellRegistry::CountFor(SpellElement::Frost) == 4);
+static_assert(SpellRegistry::CountFor(SpellElement::Lightning) == 4);
 static_assert(SpellRegistry::CanUseSupport(SpellId::Fireball,
     Tag(SpellTag::Projectile) | SpellTag::Area));
 static_assert(!SpellRegistry::CanUseSupport(SpellId::IceShard,
@@ -43,7 +43,7 @@ int main()
     Check(static_cast<int>(SpellId::HealingLight) == 1, "HealingLight ID remains 1");
     Check(static_cast<int>(SpellId::IceShard) == 2, "IceShard new ID");
     Check(static_cast<int>(SpellId::LightningBolt) == 3, "LightningBolt new ID");
-    Check(Spellbook::Catalog.size() == 10, "Spellbook delegates to registry");
+    Check(Spellbook::Catalog.size() == 13, "Spellbook delegates to registry");
     Check(Spellbook::Catalog[0].key == "fireball", "Original Fireball key");
     Check(Spellbook::Catalog[1].key == "healing_light", "Original Healing Light key");
     Check(SpellRegistry::FindByKey("fireball")->id == SpellId::Fireball, "Key lookup");
